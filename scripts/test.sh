@@ -1,0 +1,9 @@
+#!/bin/bash
+# Step 1 smoke test: build Rust lib, run Rust tests, then the Swift test.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+"$ROOT/scripts/build-rust.sh"
+(cd "$ROOT/harper-ffi" && cargo test --release -q)
+cd "$ROOT"
+rm -f "$(swift build -c release --show-bin-path)/harper-test" # force relink against fresh Rust lib
+swift run -c release harper-test

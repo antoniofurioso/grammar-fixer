@@ -1,0 +1,19 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            harper-ffi/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('harper-ffi/Cargo.lock') }}
+      - run: ./scripts/test.sh
+      - run: swift build -c release --product GrammarFixer

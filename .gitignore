@@ -1,0 +1,7 @@
+.build/
+harper-ffi/target/
+.tmp/
+.DS_Store
+*.xcuserstate
+xcuserdata/
+dist/

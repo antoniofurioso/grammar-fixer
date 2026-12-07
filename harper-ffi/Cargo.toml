@@ -1,0 +1,22 @@
+[package]
+name = "harper-ffi"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "C ABI wrapper around harper-core for the macOS grammar fixer app"
+
+[lib]
+name = "harper_ffi"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+harper-core = "3.2.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+strip = "debuginfo"
+panic = "unwind"

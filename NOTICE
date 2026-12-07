@@ -1,0 +1,8 @@
+Grammar Fixer
+Copyright 2026 Antonio Furioso
+
+This product includes Harper (https://github.com/Automattic/harper),
+specifically the harper-core crate, developed by Automattic and contributors,
+licensed under the Apache License, Version 2.0.
+
+See LICENSE for the full text of the Apache License, Version 2.0.
