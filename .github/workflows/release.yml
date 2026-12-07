@@ -2,27 +2,36 @@ name: Release
 on:
   push:
     tags: ["v[0-9]*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to (re)build, e.g. v0.1.0"
+        required: true
 permissions:
   contents: write
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 jobs:
   release:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - run: rustup update stable && rustup default stable
       - name: Test
         run: ./scripts/test.sh
       - name: Build app
-        run: ./scripts/build-app.sh "${GITHUB_REF_NAME#v}"
+        run: ./scripts/build-app.sh "${TAG#v}"
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          PRE=""; [[ "$GITHUB_REF_NAME" == *-* ]] && PRE="--prerelease"
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/GrammarFixer.zip --clobber
+          PRE=""; [[ "$TAG" == *-* ]] && PRE="--prerelease"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/GrammarFixer.zip --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/GrammarFixer.zip --verify-tag $PRE \
-              --title "Grammar Fixer $GITHUB_REF_NAME" \
+            gh release create "$TAG" dist/GrammarFixer.zip --verify-tag $PRE \
+              --title "Grammar Fixer $TAG" \
               --notes "Apple Silicon build, ad-hoc signed (not notarized yet). Install: see README → Install."
           fi
