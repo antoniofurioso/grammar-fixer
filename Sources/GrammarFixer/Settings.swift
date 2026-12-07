@@ -3,6 +3,7 @@ import Foundation
 enum Settings {
     private static let d = UserDefaults.standard
     static let didChange = Notification.Name("GrammarFixerSettingsDidChange")
+    static func notifyChanged() { NotificationCenter.default.post(name: didChange, object: nil) }
 
     static var isPaused: Bool {
         get { d.bool(forKey: "isPaused") }
@@ -23,7 +24,6 @@ enum Settings {
         }
         set {
             d.set(try? JSONEncoder().encode(newValue), forKey: "fixShortcut")
-            NotificationCenter.default.post(name: didChange, object: nil)
         }
     }
     // V2: static var rewriteShortcut: Shortcut?

@@ -50,7 +50,7 @@ private struct ToastView: View {
     let symbol: String
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: symbol).foregroundStyle(.green)
+            Image(systemName: symbol).foregroundStyle(symbol.contains("exclamationmark") ? Color.orange : Color.green)
             Text(text).font(.system(size: 13, weight: .medium))
         }
         .padding(.horizontal, 12).padding(.vertical, 7)

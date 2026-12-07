@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: macos-15
@@ -15,5 +17,6 @@ jobs:
             ~/.cargo/registry
             harper-ffi/target
           key: cargo-${{ runner.os }}-${{ hashFiles('harper-ffi/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
       - run: ./scripts/test.sh
-      - run: swift build -c release --product GrammarFixer
+      - run: ./scripts/build-app.sh 0.0.0-ci

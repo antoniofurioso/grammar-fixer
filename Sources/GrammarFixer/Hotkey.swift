@@ -26,10 +26,10 @@ struct Shortcut: Codable, Equatable {
             + (f.contains(.shift) ? "⇧" : "") + (f.contains(.command) ? "⌘" : "") + keyLabel
     }
 
-    /// Builds a shortcut from a key event. Requires ⌘, ⌥ or ⌃ so plain typing isn't hijacked.
+    /// Builds a shortcut from a key event. Requires ⌘ or ⌃ (⌥ alone types characters like ©).
     init?(event: NSEvent) {
         let f = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard !f.intersection([.command, .option, .control]).isEmpty else { return nil }
+        guard !f.intersection([.command, .control]).isEmpty else { return nil }
         var m: UInt32 = 0
         if f.contains(.control) { m |= UInt32(controlKey) }
         if f.contains(.option) { m |= UInt32(optionKey) }
@@ -57,10 +57,25 @@ struct Shortcut: Codable, Equatable {
         case kVK_RightArrow: return "→"
         case kVK_UpArrow: return "↑"
         case kVK_DownArrow: return "↓"
+        case kVK_F1: return "F1"
+        case kVK_F2: return "F2"
+        case kVK_F3: return "F3"
+        case kVK_F4: return "F4"
+        case kVK_F5: return "F5"
+        case kVK_F6: return "F6"
+        case kVK_F7: return "F7"
+        case kVK_F8: return "F8"
+        case kVK_F9: return "F9"
+        case kVK_F10: return "F10"
+        case kVK_F11: return "F11"
+        case kVK_F12: return "F12"
         default:
             // ⌥ changes characters (⌥G = ©), so use the unmodified layout character.
             let s = e.charactersIgnoringModifiers?.uppercased() ?? ""
-            return s.isEmpty || s.unicodeScalars.allSatisfy({ $0.properties.generalCategory == .control })
+            let unusable = s.unicodeScalars.contains {
+                $0.properties.generalCategory == .control || (0xF700...0xF8FF).contains($0.value)
+            }
+            return s.isEmpty || unusable
                 ? "#\(e.keyCode)" : s
         }
     }
@@ -74,21 +89,36 @@ final class HotkeyCenter {
     private var refs: [UInt32: EventHotKeyRef] = [:]
     private var actions: [UInt32: () -> Void] = [:]
     private var handlerInstalled = false
-    private static let signature: OSType = 0x4752_4658 // "GRFX"
+    fileprivate static let signature: OSType = 0x4752_4658 // "GRFX"
+    private static let probeID: UInt32 = 0xFFFF
 
-    /// Registers (or replaces) hotkey `id`. Returns false if macOS refused (e.g. taken by another app).
+    /// True while the Preferences recorder is capturing keys; hotkeys stay unregistered.
+    var isRecording = false
+
+    /// Registers (or replaces) hotkey `id`. Returns false if macOS refused (e.g. taken by
+    /// another app); in that case any previously registered shortcut for `id` is kept.
     @discardableResult
     func register(id: UInt32, _ shortcut: Shortcut, action: @escaping () -> Void) -> Bool {
-        installHandlerIfNeeded()
-        unregister(id: id)
-        var ref: EventHotKeyRef?
-        let hkID = EventHotKeyID(signature: Self.signature, id: id)
-        let status = RegisterEventHotKey(shortcut.keyCode, shortcut.carbonModifiers, hkID,
-                                         GetApplicationEventTarget(), 0, &ref)
-        guard status == noErr, let ref else { return false }
+        guard installHandlerIfNeeded(), let ref = rawRegister(id: id, shortcut) else { return false }
+        if let old = refs[id] { UnregisterEventHotKey(old) }
         refs[id] = ref
         actions[id] = action
         return true
+    }
+
+    /// Whether macOS would accept this shortcut (not taken by another app).
+    func isAvailable(_ shortcut: Shortcut) -> Bool {
+        guard let ref = rawRegister(id: Self.probeID, shortcut) else { return false }
+        UnregisterEventHotKey(ref)
+        return true
+    }
+
+    private func rawRegister(id: UInt32, _ shortcut: Shortcut) -> EventHotKeyRef? {
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(shortcut.keyCode, shortcut.carbonModifiers,
+                                         EventHotKeyID(signature: Self.signature, id: id),
+                                         GetApplicationEventTarget(), 0, &ref)
+        return status == noErr ? ref : nil
     }
 
     func unregister(id: UInt32) {
@@ -98,17 +128,22 @@ final class HotkeyCenter {
 
     fileprivate func fire(id: UInt32) { actions[id]?() }
 
-    private func installHandlerIfNeeded() {
-        guard !handlerInstalled else { return }
-        handlerInstalled = true
+    private func installHandlerIfNeeded() -> Bool {
+        guard !handlerInstalled else { return true }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
             var hk = EventHotKeyID()
-            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
-                              nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
+            let st = GetEventParameter(event, EventParamName(kEventParamDirectObject),
+                                       EventParamType(typeEventHotKeyID), nil,
+                                       MemoryLayout<EventHotKeyID>.size, nil, &hk)
+            guard st == noErr, hk.signature == HotkeyCenter.signature else { return OSStatus(eventNotHandledErr) }
             let id = hk.id
+            // Hop so the Carbon handler returns first. Step 3 must also wait for the user to
+            // release ⌥⌘ before synthesizing keystrokes.
             DispatchQueue.main.async { MainActor.assumeIsolated { HotkeyCenter.shared.fire(id: id) } }
             return noErr
         }, 1, &spec, nil, nil)
+        handlerInstalled = status == noErr
+        return handlerInstalled
     }
 }

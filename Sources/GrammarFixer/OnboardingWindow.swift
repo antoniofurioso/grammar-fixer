@@ -14,11 +14,18 @@ final class OnboardingWindow {
                              backing: .buffered, defer: false)
             w.title = "Welcome to Grammar Fixer"
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: OnboardingView(model: model) { [weak self] in
-                Settings.hasCompletedOnboarding = true
+            let host = NSHostingView(rootView: OnboardingView(model: model) { [weak self] in
                 self?.window?.close()
             })
+            w.contentView = host
+            w.setContentSize(host.fittingSize)
             w.center()
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.model.stopPolling()
+                    if Accessibility.isTrusted { Settings.hasCompletedOnboarding = true }
+                }
+            }
             window = w
         }
         model.startPolling()
@@ -34,13 +41,20 @@ final class OnboardingModel: ObservableObject {
 
     func startPolling() {
         timer?.invalidate()
+        granted = Accessibility.isTrusted
+        guard !granted else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 guard let self else { return }
                 self.granted = Accessibility.isTrusted
-                if self.granted { self.timer?.invalidate() }
+                if self.granted { self.stopPolling() }
             }
         }
+    }
+
+    func stopPolling() {
+        timer?.invalidate()
+        timer = nil
     }
 }
 

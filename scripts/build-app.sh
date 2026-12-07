@@ -5,6 +5,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${1:-0.0.0-dev}"
+[[ "$VERSION" =~ ^[0-9A-Za-z.+-]+$ ]] || { echo "Bad version: $VERSION" >&2; exit 1; }
 BUILD="$(date +%Y%m%d%H%M)"
 APP="$ROOT/dist/GrammarFixer.app"
 
@@ -18,7 +19,7 @@ swift build -c release --product GrammarFixer
 rm -rf "$ROOT/dist" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/GrammarFixer" "$APP/Contents/MacOS/"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" Resources/Info.plist > "$APP/Contents/Info.plist"
-# SwiftPM resource bundles (e.g. KeyboardShortcuts localizations)
+# SwiftPM resource bundles, if any dependency ever adds one
 for b in "$BIN"/*.bundle; do [ -e "$b" ] && cp -R "$b" "$APP/Contents/Resources/"; done
 cp LICENSE NOTICE "$APP/Contents/Resources/"
 

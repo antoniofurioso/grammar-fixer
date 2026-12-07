@@ -12,7 +12,9 @@ final class PreferencesWindow {
                              backing: .buffered, defer: false)
             w.title = "Grammar Fixer Preferences"
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: PreferencesView())
+            let host = NSHostingView(rootView: PreferencesView())
+            w.contentView = host
+            w.setContentSize(host.fittingSize)
             w.center()
             window = w
         }
@@ -25,7 +27,7 @@ private struct PreferencesView: View {
     var body: some View {
         Form {
             LabeledContent("Fix grammar:") { ShortcutRecorder() }
-            Text("Click the box, then press the new key combination (must include ⌘, ⌥ or ⌃). Esc cancels.")
+            Text("Click the box, then press the new key combination (must include ⌘ or ⌃). Esc cancels.")
                 .font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -47,10 +49,12 @@ struct ShortcutRecorder: View {
                     .frame(minWidth: 120)
             }
             if shortcut != .defaultFix && !recording {
-                Button("Reset") { save(.defaultFix) }
+                Button("Reset") { shortcut = .defaultFix; Settings.fixShortcut = .defaultFix; Settings.notifyChanged() }
             }
         }
         .onDisappear(perform: stop)
+        // Closing the window or switching apps ends recording, so keys are never left swallowed.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in stop() }
     }
 
     private func toggle() { recording ? stop() : start() }
@@ -58,6 +62,7 @@ struct ShortcutRecorder: View {
     private func start() {
         recording = true
         // Release the current hotkey so pressing it records instead of firing.
+        HotkeyCenter.shared.isRecording = true
         HotkeyCenter.shared.unregister(id: HotkeyID.fix)
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
             if e.keyCode == 53 { stop(); return nil } // Esc
@@ -72,12 +77,18 @@ struct ShortcutRecorder: View {
         monitor = nil
         if recording {
             recording = false
-            // Re-register (posts didChange → AppDelegate re-registers).
-            NotificationCenter.default.post(name: Settings.didChange, object: nil)
+            HotkeyCenter.shared.isRecording = false
+            Settings.notifyChanged() // AppDelegate re-registers the (possibly new) shortcut.
         }
     }
 
     private func save(_ s: Shortcut) {
+        // Only keep it if macOS accepts it (not already taken by another app).
+        guard HotkeyCenter.shared.isAvailable(s) else {
+            NSSound.beep()
+            Toast.show("\(s.displayString) is used by another app", symbol: "exclamationmark.triangle.fill", duration: 2.5)
+            return
+        }
         shortcut = s
         Settings.fixShortcut = s
         stop()

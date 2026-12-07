@@ -59,6 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fixItem.keyEquivalentModifierMask = shortcut.modifierFlags
         if Settings.isPaused {
             HotkeyCenter.shared.unregister(id: HotkeyID.fix)
+        } else if HotkeyCenter.shared.isRecording {
+            // Preferences is capturing a new shortcut; it re-notifies when done.
         } else if !HotkeyCenter.shared.register(id: HotkeyID.fix, shortcut, action: { [weak self] in self?.fixNow() }) {
             Toast.show("Shortcut \(shortcut.displayString) is used by another app", symbol: "exclamationmark.triangle.fill", duration: 3)
         }
