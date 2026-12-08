@@ -5,6 +5,7 @@ pub mod analysis;
 pub mod dict;
 pub mod engine;
 pub mod matcher;
+pub mod onlp;
 pub mod rules;
 pub mod text;
 

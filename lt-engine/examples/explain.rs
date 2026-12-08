@@ -10,7 +10,7 @@ fn main() {
             for sent in e.analyze(&s) {
                 for t in &sent.tokens {
                     let r: Vec<String> = t.readings.iter().map(|r| format!("{}/{}", r.lemma, r.tag)).collect();
-                    print!("{}[{}]{} ", t.text, r.join(","), if t.immune_all { "!" } else { "" });
+                    print!("{}[{}|{}]{} ", t.text, r.join(","), t.chunks.join("+"), if t.immune_all { "!" } else { "" });
                 }
                 println!();
             }

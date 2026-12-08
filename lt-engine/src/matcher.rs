@@ -23,6 +23,7 @@ pub fn token_test(e: &Elem, tok: &Token) -> bool {
         return e.or.iter().any(|x| token_test(x, tok) && !excepted_current(x, tok));
     }
     if let Some(sp) = e.space { if tok.space_before != sp { return false; } }
+    if let Some(c) = &e.chunk { if !tok.chunks.iter().any(|t| c.is_match(t)) { return false; } }
     let has_text = !matches!(e.text, TextTest::Any);
 
     // Inflected + postag, both positive: the same reading must satisfy both.

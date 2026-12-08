@@ -240,6 +240,62 @@ def decompile(dict_path):
                         '-i', str(dict_path), '-o', str(out)], check=True, capture_output=True)
         return out.read_text(encoding='utf-8').splitlines()
 
+# ---------------------------------------------------------------- OpenNLP models (chunker)
+
+class JavaData:
+    """Reads Java DataOutputStream data (big-endian ints/doubles, modified-UTF-8 strings)."""
+    def __init__(self, b): self.b, self.i = b, 0
+    def int(self):
+        import struct; v = struct.unpack('>i', self.b[self.i:self.i + 4])[0]; self.i += 4; return v
+    def double(self):
+        import struct; v = struct.unpack('>d', self.b[self.i:self.i + 8])[0]; self.i += 8; return v
+    def utf(self):
+        import struct; n = struct.unpack('>H', self.b[self.i:self.i + 2])[0]; self.i += 2
+        raw = self.b[self.i:self.i + n]; self.i += n
+        # modified UTF-8: NUL as C0 80, supplementary chars as surrogate pairs (CESU-8)
+        return raw.replace(b'\xc0\x80', b'\x00').decode('utf-8', 'surrogatepass').encode('utf-16', 'surrogatepass').decode('utf-16')
+
+def gis_to_compact(model_bytes):
+    """OpenNLP GIS model → our format: outcomes, then per predicate its (outcome, weight) pairs."""
+    import struct
+    r = JavaData(model_bytes)
+    assert r.utf() == 'GIS'
+    r.int(); r.double()                       # correction constant/param (unused)
+    outcomes = [r.utf() for _ in range(r.int())]
+    patterns = [[int(x) for x in r.utf().split()] for _ in range(r.int())]
+    preds = [r.utf() for _ in range(r.int())]
+    out = bytearray(b'GIS1')
+    out += struct.pack('<I', len(outcomes))
+    for o in outcomes:
+        e = o.encode(); out += struct.pack('<H', len(e)) + e
+    out += struct.pack('<I', len(preds))
+    pid = 0
+    for pat in patterns:
+        ocs = pat[1:]
+        for _ in range(pat[0]):
+            e = preds[pid].encode('utf-8', 'surrogatepass'); out += struct.pack('<H', len(e)) + e
+            out += struct.pack('<H', len(ocs))
+            for oc in ocs: out += struct.pack('<Hd', oc, r.double())
+            pid += 1
+    return bytes(out)
+
+def convert_opennlp():
+    (OUT / 'opennlp').mkdir(exist_ok=True)
+    for jar, binname, model in [('opennlp-tokenize-models', 'en-token.bin', 'token.model'),
+                                ('opennlp-postag-models', 'en-pos-maxent.bin', 'pos.model'),
+                                ('opennlp-chunk-models', 'en-chunker.bin', 'chunker.model')]:
+        import io
+        with zipfile.ZipFile(LT / f'libs/{jar}.jar') as z:
+            inner = zipfile.ZipFile(io.BytesIO(z.read(binname)))
+            data = gis_to_compact(inner.read(model))
+            with gzip.open(OUT / 'opennlp' / f'{model}.gz', 'wb') as f: f.write(data)
+            if model == 'pos.model':
+                root = ET.fromstring(inner.read('tags.tagdict'))
+                with gzip.open(OUT / 'opennlp' / 'tagdict.tsv.gz', 'wt', encoding='utf-8') as f:
+                    for e in root.iter('entry'):
+                        tok = e.find('token')
+                        if tok is not None and tok.text: f.write(f"{tok.text}\t{e.get('tags')}\n")
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
@@ -275,10 +331,11 @@ def main():
     with gzip.open(OUT / 'disambig.json.gz', 'wt', encoding='utf-8') as f: json.dump(dis, f, ensure_ascii=False, separators=(',', ':'))
     mw = [l for l in (RES / 'multiwords.txt').read_text(encoding='utf-8').splitlines() if l and not l.startswith('#')]
     with gzip.open(OUT / 'multiwords.tsv.gz', 'wt', encoding='utf-8') as f: f.write('\n'.join(mw) + '\n')
+    convert_opennlp()
     print(f'synth: {len(synth)} entries')
     print(f'dict: {len(rows)} entries, rules: {len(rules)}, disambiguation: {len(dis)}, multiwords: {len(mw)}')
     print('examples:', sum(len(r.get("examples", [])) for r in rules))
-    for p in sorted(OUT.iterdir()): print(f'  {p.name}: {p.stat().st_size // 1024} KB')
+    for p in sorted(OUT.rglob('*.gz')): print(f'  {p.relative_to(OUT)}: {p.stat().st_size // 1024} KB')
 
 if __name__ == '__main__':
     main()

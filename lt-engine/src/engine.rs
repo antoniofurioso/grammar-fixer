@@ -48,6 +48,7 @@ pub struct Stats {
 
 pub struct Engine {
     pub dict: Dictionary,
+    chunker: crate::onlp::Chunker,
     rules: Vec<Rule>,
     disambig: Vec<Disambig>,
     pub stats: Stats,
@@ -117,7 +118,7 @@ impl Engine {
             if let Ok(d) = c { disambig.push(d); }
         }
         stats.disambig_loaded = disambig.len();
-        Engine { dict, rules, disambig, stats, disabled: HashSet::new() }
+        Engine { dict, chunker: crate::onlp::Chunker::load(), rules, disambig, stats, disabled: HashSet::new() }
     }
 
     /// (rule id, sub-rule number) of every loaded rule.
@@ -131,7 +132,7 @@ impl Engine {
 
     /// Tokenize, tag and disambiguate.
     pub fn analyze(&self, text: &str) -> Vec<Sentence> {
-        let mut sents = analysis::analyze(&self.dict, text);
+        let mut sents = analysis::analyze(&self.dict, Some(&self.chunker), text);
         for s in &mut sents { self.disambiguate(s); }
         sents
     }

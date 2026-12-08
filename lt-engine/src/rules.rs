@@ -213,12 +213,18 @@ pub struct Elem {
     pub or: Vec<Elem>,
     pub reference: Option<JMatch>,
     pub unify: Option<(usize, Vec<String>)>,
+    /// Chunk tag test (exact or regex), e.g. "B-NP-singular", "E-NP.*".
+    pub chunk: Option<Rx>,
 }
 
 pub struct Unsupported(pub &'static str);
 
 pub fn compile_elem(t: &JToken, pattern_cs: bool, rc: &mut RegexCache) -> Result<Elem, Unsupported> {
-    if t.chunk.is_some() || t.chunk_re.is_some() { return Err(Unsupported("chunk")); }
+    let chunk = match (&t.chunk, &t.chunk_re) {
+        (Some(c), _) => Some(rc.full(&regex::escape(c), false).ok_or(Unsupported("regex"))?),
+        (None, Some(c)) => Some(rc.full(c, false).ok_or(Unsupported("regex"))?),
+        _ => None,
+    };
     let cs = t.cs.unwrap_or(pattern_cs);
     let text = match t.text.as_deref() {
         None | Some("") => TextTest::Any,
@@ -244,7 +250,7 @@ pub fn compile_elem(t: &JToken, pattern_cs: bool, rc: &mut RegexCache) -> Result
         text, infl: t.infl, cs, pos, neg: t.neg, neg_pos: t.neg_pos, space: t.space,
         skip: t.skip.unwrap_or(0), min, max: max.max(min),
         scope: match t.scope.as_deref() { Some("previous") => Scope::Previous, Some("next") => Scope::Next, _ => Scope::Current },
-        exc, and, or, reference: t.reference.clone(), unify,
+        exc, and, or, reference: t.reference.clone(), unify, chunk,
     })
 }
 
