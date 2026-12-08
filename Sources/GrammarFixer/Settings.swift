@@ -65,6 +65,37 @@ enum Settings {
         set { d.set(Array(newValue).sorted(), forKey: "disabledKinds") }
     }
 
+    // MARK: Extra checkers
+
+    /// Use the local LanguageTool server (thousands of extra rules) when it is running.
+    static var useLanguageTool: Bool {
+        get { bool("useLanguageTool", default: true) }
+        set { d.set(newValue, forKey: "useLanguageTool") }
+    }
+
+    static var languageToolURL: String {
+        get { d.string(forKey: "languageToolURL") ?? "http://127.0.0.1:8081" }
+        set { d.set(newValue, forKey: "languageToolURL") }
+    }
+
+    /// LanguageTool "picky" level: more style and typography suggestions.
+    static var pickyMode: Bool {
+        get { bool("pickyMode", default: false) }
+        set { d.set(newValue, forKey: "pickyMode") }
+    }
+
+    /// Ask the local AI model to find mistakes rules can't (real-word errors like "god" for "good").
+    static var aiProofread: Bool {
+        get { bool("aiProofread", default: true) }
+        set { d.set(newValue, forKey: "aiProofread") }
+    }
+
+    /// Also run the AI proofreader for live underlines (uses more battery).
+    static var aiProofreadLive: Bool {
+        get { bool("aiProofreadLive", default: true) }
+        set { d.set(newValue, forKey: "aiProofreadLive") }
+    }
+
     // MARK: AI rewrite (Ollama, local)
 
     static var ollamaURL: String {
@@ -124,5 +155,6 @@ enum RuleCategory {
         ("Nonstandard", "Nonstandard", "informal forms"),
         ("Regionalism", "Regionalisms", "dialect-specific words"),
         ("Miscellaneous", "Other", "everything else"),
+        ("AI", "AI-found mistakes", "god → good (local AI model)"),
     ]
 }

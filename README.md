@@ -39,6 +39,8 @@ curl -fsSL https://raw.githubusercontent.com/antoniofurioso/grammar-fixer/main/s
 | Underlines | Red = spelling, orange = grammar, blue = style. Hover for the fix, click to apply or add to dictionary |
 | Menu | Fix now · AI rewrite · Restore last · Underline while typing · Pause · Preferences |
 
+Checking uses three engines, all on this Mac: **Harper** (built in, instant), **LanguageTool** (thousands of rules, optional: `brew install languagetool && brew services start languagetool`) and **AI proofreading** with your Ollama model (catches real-word mistakes such as "god" → "good"). Purple underlines are AI findings.
+
 Preferences: shortcuts, preview on/off, underlines on/off, open at login, personal dictionary, rule categories, Ollama model & rewrite style, dictation endpoint.
 
 **Dictation (FluidVoice or any app with an "OpenAI-compatible" provider):** turn on Preferences → Dictation, then add a provider with base URL `http://127.0.0.1:11500/v1`, any API key, model `grammar-fixer` (or `grammar-fixer-rewrite` for grammar + AI rewrite). Transcripts come back corrected. The endpoint listens on this Mac only and refuses web pages.

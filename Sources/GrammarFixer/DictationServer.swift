@@ -12,7 +12,7 @@ final class DictationServer {
     private var listener: NWListener?
     private var config: (on: Bool, port: UInt16)?
     private var openConnections = 0
-    private let fixer: HarperFixer
+    private let engine: CheckEngine
     private(set) var status = "Off"
     private var port: UInt16 = 0
 
@@ -20,7 +20,7 @@ final class DictationServer {
     private static let maxHeader = 16 * 1024
     private static let maxConnections = 8
 
-    init(fixer: HarperFixer) { self.fixer = fixer }
+    init(engine: CheckEngine) { self.engine = engine }
 
     func setEnabled(_ on: Bool, port: UInt16) {
         if let c = config, c.on == on, c.port == port { return } // unchanged: keep the running listener
@@ -151,7 +151,9 @@ final class DictationServer {
         let transcript = Self.extractTranscript(userText)
 
         var out = transcript
-        if let e = await fixer.edits(for: transcript) { out = e.applied(to: transcript) }
+        if let e = await EngineFixer(engine: engine, options: .current(ai: true)).edits(for: transcript) {
+            out = e.applied(to: transcript)
+        }
         // Rewrite only if the model gave a sane answer; otherwise keep the grammar-fixed text.
         if model == "grammar-fixer-rewrite", case .success(let r) = await OllamaRewriter.fromSettings().rewrite(out),
            !r.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

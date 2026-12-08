@@ -1,11 +1,10 @@
 import AppKit
-import HarperKit
 
 /// Squiggly underlines under mistakes while you type, in apps that report text positions through
 /// the Accessibility API (Mac apps, Safari). Hover an underline to see the suggestion; click it to apply.
 @MainActor
 final class LiveChecker {
-    private let harper: Harper
+    private let engine: CheckEngine
     private let overlay = UnderlineOverlay()
     private let popover = SuggestionPopover()
     private var timer: Timer?
@@ -15,7 +14,7 @@ final class LiveChecker {
     private var element: AXUIElement?
     private var pid: pid_t = 0
     private var value = ""
-    private var lints: [HarperLint] = []
+    private var lints: [Issue] = []
     private var lastChange = Date.distantPast
     private var lintedValue: String?
     private var linting = false
@@ -23,7 +22,7 @@ final class LiveChecker {
     /// Called when the user clicks "Add to dictionary" in the popover.
     var onAddWord: ((String) -> Void)?
 
-    init(harper: Harper) { self.harper = harper }
+    init(engine: CheckEngine) { self.engine = engine }
 
     func setEnabled(_ on: Bool) {
         if on, timer == nil {
@@ -61,15 +60,21 @@ final class LiveChecker {
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier
         else { if !popover.isMouseInside { clear() }; return }
 
+        BrowserAccessibility.enableIfNeeded(app)
         let appEl = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(appEl, 0.25)
         guard let el: AXUIElement = AXText.copy(appEl, kAXFocusedUIElementAttribute) else { clear(); return }
         AXUIElementSetMessagingTimeout(el, 0.25)
         let role: String? = AXText.copy(el, kAXRoleAttribute)
         let subrole: String? = AXText.copy(el, kAXSubroleAttribute)
-        log("tick app=\(app.localizedName ?? "?") role=\(role ?? "nil")")
+        log("tick app=\(app.localizedName ?? "?") role=\(role ?? "nil") sub=\(subrole ?? "nil") chars=\(String(describing: AXText.copy(el, kAXNumberOfCharactersAttribute) as Int?))")
         let count: Int? = AXText.copy(el, kAXNumberOfCharactersAttribute)
-        guard role == "AXTextArea" || role == "AXTextField" || role == "AXComboBox" || role == "AXSearchField",
+        let textRole = ["AXTextArea", "AXTextField", "AXComboBox", "AXSearchField"].contains(role ?? "")
+        // Rich-text boxes on web pages (contenteditable) report other roles but are editable.
+        var editable = DarwinBoolean(false)
+        let isEditable = !textRole && AXUIElementIsAttributeSettable(el, kAXValueAttribute as CFString, &editable) == .success
+            && editable.boolValue
+        guard textRole || isEditable,
               subrole != "AXSecureTextField", (count ?? 0) <= 20_000,
               let v: String = AXText.copy(el, kAXValueAttribute), (v as NSString).length <= 20_000
         else { clear(); return }
@@ -82,23 +87,34 @@ final class LiveChecker {
         // Lint after a short pause in typing.
         if lintedValue != value, Date().timeIntervalSince(lastChange) > 0.5, !linting {
             linting = true
-            let text = value, h = harper
+            let text = value
             Task {
-                let result = await Task.detached(priority: .utility) { h.lint(text) ?? [] }.value
-                self.linting = false
-                guard text == self.value else { return }
-                let len = (text as NSString).length
-                self.lints = result.filter {
-                    ($0.suggestion != nil || $0.kind == "Spelling") && $0.start >= 0 && $0.end <= len && $0.start < $0.end
+                // Fast pass (Harper + LanguageTool), then the slower AI pass merged in.
+                let quick = await self.engine.check(text, .current(ai: false)) ?? []
+                guard self.publish(quick, for: text) else { self.linting = false; return }
+                if Settings.aiProofreadLive, (text as NSString).length <= 1500 {
+                    let deep = await self.engine.check(text, .current(ai: true)) ?? quick
+                    _ = self.publish(deep, for: text)
                 }
-                self.lintedValue = text
-                self.redraw()
+                self.linting = false
             }
         }
         redraw() // windows move and scroll: refresh positions every tick
     }
 
-    private var rects: [(NSRect, HarperLint)] = []
+    /// Shows results if the text is still the same. Returns false if it changed meanwhile.
+    private func publish(_ result: [Issue], for text: String) -> Bool {
+        guard text == value else { return false }
+        let len = (text as NSString).length
+        lints = result.filter { ($0.suggestion != nil || $0.kind == "Spelling") && NSMaxRange($0.range) <= len && $0.range.length > 0 }
+        lintedValue = text
+        drawnKey = nil
+        log("linted chars=\(len) issues=\(lints.count) sources=\(Set(lints.map(\.source.rawValue)))")
+        redraw()
+        return true
+    }
+
+    private var rects: [(NSRect, Issue)] = []
 
     private static let debug = UserDefaults.standard.bool(forKey: "debugLive")
     private func log(_ s: @autoclosure () -> String) {
@@ -123,7 +139,7 @@ final class LiveChecker {
         if key == drawnKey { return }
 
         let deadline = Date().addingTimeInterval(0.08) // keep the main thread responsive
-        var out: [(NSRect, HarperLint)] = []
+        var out: [(NSRect, Issue)] = []
         for l in lints where NSIntersectionRange(l.range, visible).length > 0 {
             if out.count >= 60 || Date() > deadline { break }
             // Scrolled-away text reports positions outside the field's frame: skip those.
@@ -132,6 +148,7 @@ final class LiveChecker {
             out.append((r, l))
         }
         if Date() <= deadline { drawnKey = key } // incomplete pass: try again next tick
+        log("redraw lints=\(lints.count) drawn=\(out.count) field=\(String(describing: fieldFrame)) visible=\(visible) firstRect=\(String(describing: lints.first.flatMap { AXText.screenRect(el, $0.range) }))")
         rects = out
         overlay.show(out.map { ($0.0, Self.color(for: $0.1.kind)) })
     }
@@ -148,7 +165,8 @@ final class LiveChecker {
     private static func color(for kind: String) -> NSColor {
         switch kind {
         case "Spelling", "Typo": .systemRed
-        case "Style", "Readability", "Enhancement", "Redundancy", "WordChoice": .systemBlue
+        case "Style", "Readability", "Enhancement", "Redundancy", "Formatting": .systemBlue
+        case "AI": .systemPurple
         default: .systemOrange
         }
     }
@@ -174,7 +192,7 @@ final class LiveChecker {
     }
 
     /// Applies one suggestion, only if the text is exactly what the popover was shown for.
-    private func apply(_ lint: HarperLint, word: String, snapshot: String) {
+    private func apply(_ lint: Issue, word: String, snapshot: String) {
         popover.hide()
         guard let el = element, let s = lint.suggestion,
               let current: String = AXText.copy(el, kAXValueAttribute), current == snapshot,
@@ -198,31 +216,45 @@ final class LiveChecker {
 
 // MARK: - Overlay
 
-/// Click-through transparent window over all screens that draws the squiggles.
+/// Click-through transparent windows (one per screen: a window spanning displays is only shown
+/// on one of them) that draw the squiggles.
 @MainActor
 private final class UnderlineOverlay {
-    private var window: NSWindow?
-    private let view = SquiggleView()
+    private var windows: [(NSWindow, SquiggleView)] = []
+    private var screenFrames: [NSRect] = []
 
     func show(_ items: [(NSRect, NSColor)]) {
-        if items.isEmpty { view.items = []; window?.orderOut(nil); return }
-        if window == nil {
-            let w = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+        if items.isEmpty {
+            for (w, v) in windows { v.items = []; w.orderOut(nil) }
+            return
+        }
+        let frames = NSScreen.screens.map(\.frame)
+        if frames != screenFrames { rebuild(frames) }
+        for (w, v) in windows {
+            let mine = items.filter { w.frame.intersects($0.0) }
+            v.items = mine
+            v.origin = w.frame.origin
+            v.needsDisplay = true
+            if mine.isEmpty { w.orderOut(nil) } else { w.orderFrontRegardless() }
+        }
+    }
+
+    private func rebuild(_ frames: [NSRect]) {
+        for (w, _) in windows { w.orderOut(nil) }
+        windows = frames.map { f in
+            let w = NSWindow(contentRect: f, styleMask: .borderless, backing: .buffered, defer: false)
             w.isOpaque = false
             w.backgroundColor = .clear
             w.ignoresMouseEvents = true
             w.hasShadow = false
             w.level = .floating
             w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-            w.contentView = view
-            window = w
+            let v = SquiggleView(frame: NSRect(origin: .zero, size: f.size))
+            w.contentView = v
+            w.setFrame(f, display: false)
+            return (w, v)
         }
-        let union = NSScreen.screens.reduce(NSRect.null) { $0.union($1.frame) }
-        if window!.frame != union { window!.setFrame(union, display: false) }
-        view.origin = union.origin
-        view.items = items
-        view.needsDisplay = true
-        window!.orderFrontRegardless()
+        screenFrames = frames
     }
 }
 
@@ -259,7 +291,7 @@ private final class SuggestionPopover {
 
     var isMouseInside: Bool { panel.map { $0.isVisible && $0.frame.contains(NSEvent.mouseLocation) } ?? false }
 
-    func show(lint: HarperLint, word: String, below r: NSRect, apply: @escaping () -> Void, addWord: (() -> Void)?) {
+    func show(lint: Issue, word: String, below r: NSRect, apply: @escaping () -> Void, addWord: (() -> Void)?) {
         hideWork?.cancel()
         if shownFor == lint.range, panel?.isVisible == true { return }
         shownFor = lint.range

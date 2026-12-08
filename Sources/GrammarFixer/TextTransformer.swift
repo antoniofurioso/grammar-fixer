@@ -1,5 +1,4 @@
 import Foundation
-import HarperKit
 
 /// One replacement: `range` (UTF-16, relative to the text that was analysed) becomes `replacement`.
 struct TextEdit: Equatable, Sendable {
@@ -46,20 +45,4 @@ protocol TextTransformer: Sendable {
     var name: String { get }
     /// nil = engine error. Empty = nothing to fix.
     func edits(for text: String) async -> [TextEdit]?
-}
-
-struct HarperFixer: TextTransformer {
-    let harper: Harper
-    var name: String { "Fix grammar" }
-
-    func edits(for text: String) async -> [TextEdit]? {
-        // Harper is synchronous and can take a while on long text: keep it off the main thread.
-        await Task.detached(priority: .userInitiated) { () -> [TextEdit]? in
-            guard let lints = harper.lint(text) else { return nil }
-            return lints.compactMap { l -> TextEdit? in
-                guard let s = l.suggestion else { return nil }
-                return TextEdit(range: l.range, replacement: s, message: l.message)
-            }.sanitized(length: (text as NSString).length)
-        }.value
-    }
 }

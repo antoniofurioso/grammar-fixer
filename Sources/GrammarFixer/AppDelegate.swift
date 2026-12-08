@@ -21,9 +21,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let h = Harper(dialect: .american) {
             harper = h
-            let fixer = HarperFixer(harper: h)
-            fixController = FixController(harperFixer: fixer)
-            live = LiveChecker(harper: h)
+            let engine = CheckEngine(harper: h)
+            fixController = FixController(engine: engine)
+            live = LiveChecker(engine: engine)
             live?.onAddWord = { word in
                 var w = Settings.personalWords
                 if !w.contains(where: { $0.caseInsensitiveCompare(word) == .orderedSame }) { w.append(word) }
@@ -31,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Settings.notifyChanged()
                 Toast.show("Added “\(word)” to your dictionary", symbol: "book.fill")
             }
-            dictation = DictationServer(fixer: fixer)
+            dictation = DictationServer(engine: engine)
             preferences.dictationStatus = { [weak self] in self?.dictation?.status ?? "Off" }
         }
         setUpMenu()

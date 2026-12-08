@@ -37,6 +37,11 @@ struct OllamaRewriter: TextTransformer {
     }
 
     var name: String { "AI rewrite" }
+
+    /// Used by the AI proofreader: fix mistakes only, never rephrase.
+    static let proofreadInstruction = "Correct only spelling mistakes, grammar mistakes and wrong words "
+        + "(for example \"god\" written instead of \"good\"). Do not rephrase, do not change style, tone or word order, "
+        + "keep everything else identical. If there are no mistakes, return the text unchanged."
     let baseURL: String
     let model: String
     let instruction: String
@@ -50,7 +55,8 @@ struct OllamaRewriter: TextTransformer {
         return WordDiff.edits(from: text, to: out)
     }
 
-    func rewrite(_ text: String) async -> Result<String, Failure> {
+    func rewrite(_ text: String, timeout: TimeInterval = 120) async -> Result<String, Failure> {
+        let proofread = instruction == Self.proofreadInstruction
         guard !model.isEmpty else { return .failure(.noModel) }
         guard let url = URL(string: baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/api/chat"),
               Self.isLocal(url) else { return .failure(.bad("The Ollama address must be on this Mac.")) }
@@ -61,8 +67,12 @@ struct OllamaRewriter: TextTransformer {
         Output only the rewritten text inside <text> tags. Keep the same person ("I", "we"), line breaks,
         lists, names, links and numbers.
         """
-        let example = "<text>hey can u send me the file asap, i need it for the the meeting</text>"
-        let exampleOut = "<text>Hey, can you send me the file as soon as possible? I need it for the meeting.</text>"
+        let example = proofread
+            ? "<text>This apples is not god for you health, but i like they.</text>"
+            : "<text>hey can u send me the file asap, i need it for the the meeting</text>"
+        let exampleOut = proofread
+            ? "<text>These apples are not good for your health, but I like them.</text>"
+            : "<text>Hey, can you send me the file as soon as possible? I need it for the meeting.</text>"
         let body: [String: Any] = [
             "model": model, "stream": false,
             "options": ["temperature": 0.1],
@@ -73,7 +83,7 @@ struct OllamaRewriter: TextTransformer {
                 ["role": "user", "content": "<text>\(text.trimmingCharacters(in: .whitespacesAndNewlines))</text>"],
             ],
         ]
-        var req = URLRequest(url: url, timeoutInterval: 120)
+        var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -127,9 +137,9 @@ struct OllamaRewriter: TextTransformer {
     }
 
     /// URLSession that never follows redirects (text must not be forwarded off this Mac).
-    static let session: URLSession = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
+    static let session: URLSession = URLSession(configuration: .ephemeral, delegate: NoRedirectDelegate(), delegateQueue: nil)
 
-    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest) async -> URLRequest? { nil }
     }

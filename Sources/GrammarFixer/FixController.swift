@@ -14,13 +14,13 @@ final class FixController {
         case copied(original: String)
     }
 
-    private let harperFixer: HarperFixer
+    private let engine: CheckEngine
     private var busy = false
     private var forcePreview = false
     private var last: LastFix?
     var canRestore: Bool { last != nil }
 
-    init(harperFixer: HarperFixer) { self.harperFixer = harperFixer }
+    init(engine: CheckEngine) { self.engine = engine }
 
     /// `forcePreview`: e.g. for grammarfixer:// links, which any app or web page could open.
     func run(_ kind: Kind, forcePreview: Bool = false) async {
@@ -30,6 +30,9 @@ final class FixController {
         defer { busy = false; self.forcePreview = false }
 
         if needsClipboard() { await runClipboard(kind, knownHasSelection: nil); return }
+        if let app = NSWorkspace.shared.frontmostApplication, BrowserAccessibility.enableIfNeeded(app) {
+            try? await Task.sleep(nanoseconds: 300_000_000) // let the browser build its accessibility tree
+        }
 
         switch AXText.readFocused() {
         case .failure(.secureField):
@@ -47,12 +50,17 @@ final class FixController {
     private func proposal(_ kind: Kind, _ text: String) async -> Result<[TextEdit], Message> {
         switch kind {
         case .fix:
-            guard let e = await harperFixer.edits(for: text) else { return .failure(Message(text: "Grammar engine error")) }
+            let deep = Settings.aiProofread && !Settings.ollamaModel.isEmpty
+            if deep { Toast.show("Checking…", symbol: "text.magnifyingglass", duration: 30) }
+            let e = await EngineFixer(engine: engine, options: .current(ai: true)).edits(for: text)
+            if deep { Toast.hide() }
+            guard let e else { return .failure(Message(text: "Grammar engine error")) }
             return .success(e)
         case .rewrite:
             Toast.show("Rewriting…", symbol: "sparkles", duration: 60)
             // Fix grammar first, then let the model rewrite: smaller models do better on clean input.
-            let base = (await harperFixer.edits(for: text)).map { $0.applied(to: text) } ?? text
+            let base = (await EngineFixer(engine: engine, options: .current(ai: false)).edits(for: text))
+                .map { $0.applied(to: text) } ?? text
             switch await OllamaRewriter.fromSettings().rewrite(base) {
             case .success(let out): Toast.hide(); return .success(WordDiff.edits(from: text, to: out))
             case .failure(let f): Toast.hide(); return .failure(Message(text: f.localizedDescription))
