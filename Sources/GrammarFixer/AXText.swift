@@ -126,6 +126,21 @@ enum AXText {
         _ = setRange(t.element, NSRange(location: start, length: end - start))
     }
 
+    /// On-screen rectangle (Cocoa coordinates, origin bottom-left) of a text range, if the app reports it.
+    static func screenRect(_ el: AXUIElement, _ r: NSRange) -> NSRect? {
+        var cf = CFRange(location: r.location, length: max(r.length, 0))
+        guard let param = AXValueCreate(.cfRange, &cf) else { return nil }
+        var out: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(el, kAXBoundsForRangeParameterizedAttribute as CFString,
+                                                         param, &out) == .success,
+              let v = out, CFGetTypeID(v) == AXValueGetTypeID() else { return nil }
+        var rect = CGRect.zero
+        guard AXValueGetValue(v as! AXValue, .cgRect, &rect), rect.width >= 0, rect.height > 0 else { return nil }
+        // AX uses top-left origin on the primary screen; Cocoa uses bottom-left.
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        return NSRect(x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height)
+    }
+
     static func setRange(_ el: AXUIElement, _ r: NSRange) -> Bool {
         var cf = CFRange(location: r.location, length: r.length)
         guard let v = AXValueCreate(.cfRange, &cf) else { return false }

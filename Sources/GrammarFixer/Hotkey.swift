@@ -10,6 +10,9 @@ struct Shortcut: Codable, Equatable {
 
     static let defaultFix = Shortcut(keyCode: UInt32(kVK_ANSI_G),
                                      carbonModifiers: UInt32(optionKey | cmdKey), keyLabel: "G")
+    /// ⌃⌥⌘R (⌥⌘R alone reloads pages in browsers).
+    static let defaultRewrite = Shortcut(keyCode: UInt32(kVK_ANSI_R),
+                                         carbonModifiers: UInt32(controlKey | optionKey | cmdKey), keyLabel: "R")
 
     var modifierFlags: NSEvent.ModifierFlags {
         var f: NSEvent.ModifierFlags = []
@@ -87,6 +90,7 @@ final class HotkeyCenter {
     static let shared = HotkeyCenter()
 
     private var refs: [UInt32: EventHotKeyRef] = [:]
+    private var registered: [UInt32: Shortcut] = [:]
     private var actions: [UInt32: () -> Void] = [:]
     private var handlerInstalled = false
     fileprivate static let signature: OSType = 0x4752_4658 // "GRFX"
@@ -99,9 +103,19 @@ final class HotkeyCenter {
     /// another app); in that case any previously registered shortcut for `id` is kept.
     @discardableResult
     func register(id: UInt32, _ shortcut: Shortcut, action: @escaping () -> Void) -> Bool {
-        guard installHandlerIfNeeded(), let ref = rawRegister(id: id, shortcut) else { return false }
-        if let old = refs[id] { UnregisterEventHotKey(old) }
+        if registered[id] == shortcut, refs[id] != nil { actions[id] = action; return true } // already active
+        guard installHandlerIfNeeded() else { return false }
+        // The same combo can't be registered twice: release ours first, put it back on failure.
+        let oldShortcut = registered[id], oldAction = actions[id]
+        unregister(id: id)
+        guard let ref = rawRegister(id: id, shortcut) else {
+            if let oldShortcut, let oldAction, let back = rawRegister(id: id, oldShortcut) {
+                refs[id] = back; registered[id] = oldShortcut; actions[id] = oldAction
+            }
+            return false
+        }
         refs[id] = ref
+        registered[id] = shortcut
         actions[id] = action
         return true
     }
@@ -123,6 +137,7 @@ final class HotkeyCenter {
 
     func unregister(id: UInt32) {
         if let ref = refs.removeValue(forKey: id) { UnregisterEventHotKey(ref) }
+        registered[id] = nil
         actions[id] = nil
     }
 

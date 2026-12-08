@@ -2,93 +2,166 @@ import AppKit
 import HarperKit
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private let onboarding = OnboardingWindow()
     private let preferences = PreferencesWindow()
     private var pauseItem: NSMenuItem!
     private var fixItem: NSMenuItem!
+    private var rewriteItem: NSMenuItem!
+    private var restoreItem: NSMenuItem!
+    private var underlineItem: NSMenuItem!
+
+    private var harper: Harper?
     private var fixController: FixController?
+    private var live: LiveChecker?
+    private var dictation: DictationServer?
+    private var appliedWords: [String]?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if let harper = Harper(dialect: .american) {
-            fixController = FixController(transformer: HarperFixer(harper: harper))
+        if let h = Harper(dialect: .american) {
+            harper = h
+            let fixer = HarperFixer(harper: h)
+            fixController = FixController(harperFixer: fixer)
+            live = LiveChecker(harper: h)
+            live?.onAddWord = { word in
+                var w = Settings.personalWords
+                if !w.contains(where: { $0.caseInsensitiveCompare(word) == .orderedSame }) { w.append(word) }
+                Settings.personalWords = w
+                Settings.notifyChanged()
+                Toast.show("Added “\(word)” to your dictionary", symbol: "book.fill")
+            }
+            dictation = DictationServer(fixer: fixer)
+            preferences.dictationStatus = { [weak self] in self?.dictation?.status ?? "Off" }
         }
         setUpMenu()
 
         NotificationCenter.default.addObserver(forName: Settings.didChange, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updatePauseState() }
+            MainActor.assumeIsolated { self?.applySettings() }
         }
+        applySettings()
 
         if !Accessibility.isTrusted || !Settings.hasCompletedOnboarding {
             onboarding.show()
         }
     }
 
+    /// grammarfixer://fix and grammarfixer://rewrite (for Shortcuts, dictation apps, scripts).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where url.scheme == "grammarfixer" {
+            switch url.host {
+            case "fix": run(.fix, forcePreview: true)
+            case "rewrite": run(.rewrite, forcePreview: true)
+            case "restore": restoreLast()
+            default: break
+            }
+        }
+    }
+
+    // MARK: Settings → engine, hotkeys, features
+
+    private func applySettings() {
+        if let harper {
+            let words = Settings.personalWords
+            if words != appliedWords { harper.setPersonalWords(words); appliedWords = words }
+            let disabled = Settings.disabledKinds
+            for c in RuleCategory.all { harper.setKind(c.key, enabled: !disabled.contains(c.key)) }
+            live?.invalidate()
+        }
+        updateMenuAndHotkeys()
+        live?.setEnabled(Settings.liveUnderline && !Settings.isPaused)
+        dictation?.setEnabled(Settings.dictationServer, port: Settings.dictationPort)
+    }
+
     // MARK: Menu
 
     private func setUpMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        updateIcon()
-
         let menu = NSMenu()
+        menu.delegate = self
         fixItem = NSMenuItem(title: "Fix now", action: #selector(fixNow), keyEquivalent: "")
-        menu.addItem(fixItem)
-        menu.addItem(.separator())
+        rewriteItem = NSMenuItem(title: "AI rewrite", action: #selector(rewriteNow), keyEquivalent: "")
+        restoreItem = NSMenuItem(title: "Restore last", action: #selector(restoreLast), keyEquivalent: "")
+        underlineItem = NSMenuItem(title: "Underline while typing", action: #selector(toggleUnderline), keyEquivalent: "")
         pauseItem = NSMenuItem(title: "Pause", action: #selector(togglePause), keyEquivalent: "")
+        for item in [fixItem!, rewriteItem!, restoreItem!] { menu.addItem(item) }
+        menu.addItem(.separator())
+        menu.addItem(underlineItem)
         menu.addItem(pauseItem)
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Preferences…", action: #selector(openPreferences), keyEquivalent: ","))
         menu.addItem(NSMenuItem(title: "Accessibility Setup…", action: #selector(openOnboarding), keyEquivalent: ""))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Grammar Fixer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         for item in menu.items where item.action != #selector(NSApplication.terminate(_:)) { item.target = self }
         statusItem.menu = menu
-        updatePauseState()
     }
 
-    private func updateIcon() {
-        let name = Settings.isPaused ? "pause.circle" : "text.badge.checkmark"
-        let img = NSImage(systemSymbolName: name, accessibilityDescription: "Grammar Fixer")
+    func menuWillOpen(_ menu: NSMenu) {
+        restoreItem.isEnabled = fixController?.canRestore == true
+    }
+
+    private func updateMenuAndHotkeys() {
+        let paused = Settings.isPaused
+        pauseItem.title = paused ? "Resume" : "Pause"
+        underlineItem.state = Settings.liveUnderline ? .on : .off
+        fixItem.isEnabled = !paused
+        rewriteItem.isEnabled = !paused
+        show(Settings.fixShortcut, on: fixItem)
+        show(Settings.rewriteShortcut, on: rewriteItem)
+
+        let hk = HotkeyCenter.shared
+        if paused {
+            hk.unregister(id: HotkeyID.fix)
+            hk.unregister(id: HotkeyID.rewrite)
+        } else if !hk.isRecording {
+            for (id, s, action) in [(HotkeyID.fix, Settings.fixShortcut, fixNow as () -> Void),
+                                    (HotkeyID.rewrite, Settings.rewriteShortcut, rewriteNow as () -> Void)] {
+                if !hk.register(id: id, s, action: action) {
+                    Toast.show("Shortcut \(s.displayString) is used by another app", symbol: "exclamationmark.triangle.fill", duration: 3)
+                }
+            }
+        }
+        let img = NSImage(systemSymbolName: paused ? "pause.circle" : "text.badge.checkmark",
+                          accessibilityDescription: "Grammar Fixer")
         img?.isTemplate = true
         statusItem.button?.image = img
     }
 
-    private func updatePauseState() {
-        pauseItem.title = Settings.isPaused ? "Resume" : "Pause"
-        fixItem.isEnabled = !Settings.isPaused
-        let shortcut = Settings.fixShortcut
-        fixItem.keyEquivalent = shortcut.keyLabel.count == 1 ? shortcut.keyLabel.lowercased() : ""
-        fixItem.keyEquivalentModifierMask = shortcut.modifierFlags
-        if Settings.isPaused {
-            HotkeyCenter.shared.unregister(id: HotkeyID.fix)
-        } else if HotkeyCenter.shared.isRecording {
-            // Preferences is capturing a new shortcut; it re-notifies when done.
-        } else if !HotkeyCenter.shared.register(id: HotkeyID.fix, shortcut, action: { [weak self] in self?.fixNow() }) {
-            Toast.show("Shortcut \(shortcut.displayString) is used by another app", symbol: "exclamationmark.triangle.fill", duration: 3)
-        }
-        updateIcon()
+    private func show(_ s: Shortcut, on item: NSMenuItem) {
+        item.keyEquivalent = s.keyLabel.count == 1 ? s.keyLabel.lowercased() : ""
+        item.keyEquivalentModifierMask = s.modifierFlags
     }
 
     @objc private func togglePause() {
         Settings.isPaused.toggle()
-        updatePauseState()
+        applySettings()
+    }
+
+    @objc private func toggleUnderline() {
+        Settings.liveUnderline.toggle()
+        Settings.notifyChanged()
     }
 
     @objc private func openPreferences() { preferences.show() }
     @objc private func openOnboarding() { onboarding.show() }
 
-    // MARK: Fix
+    // MARK: Actions
 
-    @objc func fixNow() {
+    @objc func fixNow() { run(.fix) }
+    @objc func rewriteNow() { run(.rewrite) }
+
+    @objc func restoreLast() {
+        guard let fixController else { return }
+        Task { await fixController.restoreLast() }
+    }
+
+    private func run(_ kind: FixController.Kind, forcePreview: Bool = false) {
         guard !Settings.isPaused else { return }
-        guard Accessibility.isTrusted else {
-            onboarding.show()
-            return
-        }
+        guard Accessibility.isTrusted else { onboarding.show(); return }
         guard let fixController else {
-            Toast.show("Grammar engine failed to load", symbol: "exclamationmark.triangle.fill")
-            return
+            Toast.show("Grammar engine failed to load", symbol: "exclamationmark.triangle.fill"); return
         }
-        Task { await fixController.run() }
+        Task { await fixController.run(kind, forcePreview: forcePreview) }
     }
 }

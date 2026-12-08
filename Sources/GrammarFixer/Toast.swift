@@ -7,6 +7,12 @@ enum Toast {
     private static var panel: NSPanel?
     private static var hideWork: DispatchWorkItem?
 
+    static func hide() {
+        hideWork?.cancel()
+        panel?.orderOut(nil)
+        panel = nil
+    }
+
     static func show(_ text: String, symbol: String = "checkmark.circle.fill", duration: TimeInterval = 1.4) {
         hideWork?.cancel()
         panel?.orderOut(nil)

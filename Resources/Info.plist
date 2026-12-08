@@ -12,6 +12,13 @@
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>io.github.antoniofurioso.grammarfixer</string>
+            <key>CFBundleURLSchemes</key><array><string>grammarfixer</string></array>
+        </dict>
+    </array>
     <key>NSHumanReadableCopyright</key><string>Uses Harper (Apache-2.0) by Automattic.</string>
 </dict>
 </plist>

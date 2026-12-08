@@ -11,3 +11,5 @@ swift run -c release harper-test
 OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
 swiftc -O "$ROOT/Tests/HTMLPatch/main.swift" "$ROOT/Sources/GrammarFixer/HTMLPatch.swift" -o "$OUT/htmlpatch-test"
 "$OUT/htmlpatch-test"
+swiftc -O "$ROOT/Tests/WordDiff/main.swift" "$ROOT/Sources/GrammarFixer/WordDiff.swift" -o "$OUT/worddiff-test"
+"$OUT/worddiff-test"

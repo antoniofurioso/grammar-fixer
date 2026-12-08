@@ -1,61 +1,103 @@
 import AppKit
 
-/// Runs one "fix" for the hotkey:
+/// Runs one "fix" or "rewrite" for a hotkey:
 /// Method A (Accessibility API, in place, keeps formatting) → if the app doesn't support it,
 /// Method B (copy → fix → paste, user's clipboard restored).
 @MainActor
 final class FixController {
-    private let transformer: TextTransformer
+    enum Kind { case fix, rewrite }
+    struct Message: Error { let text: String }
+
+    /// What "Restore last" can undo.
+    private enum LastFix {
+        case inPlace(element: AXUIElement, pid: pid_t, original: String, fixed: String)
+        case copied(original: String)
+    }
+
+    private let harperFixer: HarperFixer
     private var busy = false
+    private var forcePreview = false
+    private var last: LastFix?
+    var canRestore: Bool { last != nil }
 
-    /// Last text we replaced and what it became, for "Restore last" (step 5).
-    private(set) var last: (original: String, fixed: String)?
+    init(harperFixer: HarperFixer) { self.harperFixer = harperFixer }
 
-    init(transformer: TextTransformer) { self.transformer = transformer }
-
-    func run() async {
+    /// `forcePreview`: e.g. for grammarfixer:// links, which any app or web page could open.
+    func run(_ kind: Kind, forcePreview: Bool = false) async {
         guard !busy else { return }
         busy = true
-        defer { busy = false }
+        self.forcePreview = forcePreview
+        defer { busy = false; self.forcePreview = false }
 
-        if needsClipboard() { await runClipboard(knownHasSelection: nil); return }
+        if needsClipboard() { await runClipboard(kind, knownHasSelection: nil); return }
 
         switch AXText.readFocused() {
         case .failure(.secureField):
             Toast.show("Password fields are never touched", symbol: "lock.fill")
         case .failure:
-            await runClipboard(knownHasSelection: nil)
+            await runClipboard(kind, knownHasSelection: nil)
         case .success(let t):
-            await runAccessibility(t)
+            await runAccessibility(kind, t)
         }
     }
 
+    // MARK: Engine
+
+    /// Edits for `text`, or a message to show.
+    private func proposal(_ kind: Kind, _ text: String) async -> Result<[TextEdit], Message> {
+        switch kind {
+        case .fix:
+            guard let e = await harperFixer.edits(for: text) else { return .failure(Message(text: "Grammar engine error")) }
+            return .success(e)
+        case .rewrite:
+            Toast.show("Rewriting…", symbol: "sparkles", duration: 60)
+            // Fix grammar first, then let the model rewrite: smaller models do better on clean input.
+            let base = (await harperFixer.edits(for: text)).map { $0.applied(to: text) } ?? text
+            switch await OllamaRewriter.fromSettings().rewrite(base) {
+            case .success(let out): Toast.hide(); return .success(WordDiff.edits(from: text, to: out))
+            case .failure(let f): Toast.hide(); return .failure(Message(text: f.localizedDescription))
+            }
+        }
+    }
+
+    private func needsPreview(_ kind: Kind) -> Bool { kind == .rewrite || forcePreview || Settings.showPreview }
+    private func title(_ kind: Kind) -> String { kind == .fix ? "Fix grammar" : "AI rewrite" }
+
     // MARK: Method A
 
-    private func runAccessibility(_ t: AXTarget) async {
+    private func runAccessibility(_ kind: Kind, _ t: AXTarget) async {
         // Selection → fix only that; otherwise the whole field.
         let ns = t.value as NSString
         let scope = t.selection.length > 0 ? t.selection : NSRange(location: 0, length: ns.length)
         let text = ns.substring(with: scope)
         guard hasWords(text) else { Toast.show("No text to fix", symbol: "text.cursor"); return }
 
-        guard let local = await transformer.edits(for: text) else { engineError(); return }
-        if local.isEmpty { Toast.show("No issues ✓"); return }
+        let local: [TextEdit]
+        switch await proposal(kind, text) {
+        case .failure(let m): Toast.show(m.text, symbol: "exclamationmark.triangle.fill", duration: 3.5); return
+        case .success(let e): local = e
+        }
+        if local.isEmpty { Toast.show(kind == .fix ? "No issues ✓" : "Nothing to change ✓"); return }
         let edits = local.map { $0.shifted(by: scope.location) }
 
-        // Step 5 shows the preview here. Make sure the text didn't change meanwhile.
+        if needsPreview(kind) {
+            let anchor = AXText.screenRect(t.element, scope)
+            let app = NSRunningApplication(processIdentifier: t.pid)
+            guard await PreviewPanel.shared.ask(title: title(kind), original: text, edits: local,
+                                                anchor: anchor, returnTo: app) else { return }
+        }
+        // Make sure the text didn't change meanwhile.
         guard AXText.currentValue(of: t) == t.value else {
             Toast.show("Text changed — try again", symbol: "exclamationmark.triangle.fill"); return
         }
 
         switch await AXText.apply(edits, to: t) {
         case .applied:
-            last = (text, edits.map { $0.shifted(by: -scope.location) }.applied(to: text))
+            last = .inPlace(element: t.element, pid: t.pid, original: t.value, fixed: edits.applied(to: t.value))
             fixedToast(edits.count)
         case .unchanged:
-            // This app ignores Accessibility edits: fall back to copy & paste. Trust the AX
-            // selection only if it reported one; otherwise let ⌘C find out.
-            await runClipboard(knownHasSelection: t.selection.length > 0 ? true : nil)
+            // This app ignores Accessibility edits: fall back to copy & paste (no second preview).
+            await runClipboard(kind, knownHasSelection: t.selection.length > 0 ? true : nil, preApproved: (text, local))
         case .partial:
             Toast.show("Only partly fixed — press ⌘Z to undo", symbol: "exclamationmark.triangle.fill", duration: 3)
         }
@@ -63,7 +105,8 @@ final class FixController {
 
     // MARK: Method B
 
-    private func runClipboard(knownHasSelection: Bool?) async {
+    /// `preApproved`: text + edits the user already accepted in a preview (reused if the copy matches).
+    private func runClipboard(_ kind: Kind, knownHasSelection: Bool?, preApproved: (String, [TextEdit])? = nil) async {
         await Keystrokes.waitForModifierRelease()
         guard let app = NSWorkspace.shared.frontmostApplication else { return }
         let focusBefore = focusedElement(of: app)
@@ -80,16 +123,24 @@ final class FixController {
             saved.restore()
             Toast.show("Couldn't read text here", symbol: "exclamationmark.triangle.fill"); return
         }
-        /// Leaves things as they were if we selected everything but won't change anything.
+        // Give the user their clipboard back right away (the preview may stay open a while).
+        saved.restore()
         func bail(_ message: String, symbol: String = "exclamationmark.triangle.fill") {
-            saved.restore()
             if c.didSelectAll { Keystrokes.rightArrow() }
             Toast.show(message, symbol: symbol, duration: 2.5)
         }
 
         guard hasWords(c.plain) else { bail("No text to fix", symbol: "text.cursor"); return }
-        guard let edits = await transformer.edits(for: c.plain) else { bail("Grammar engine error"); return }
-        if edits.isEmpty { bail("No issues ✓", symbol: "checkmark.circle.fill"); return }
+        let edits: [TextEdit]
+        if let pre = preApproved, pre.0 == c.plain {
+            edits = pre.1
+        } else {
+            switch await proposal(kind, c.plain) {
+            case .failure(let m): bail(m.text); return
+            case .success(let e): edits = e
+            }
+        }
+        if edits.isEmpty { bail(kind == .fix ? "No issues ✓" : "Nothing to change ✓", symbol: "checkmark.circle.fill"); return }
         let fixed = edits.applied(to: c.plain)
 
         // Keep formatting (bold, links, headings…) when the app copied rich text.
@@ -104,21 +155,57 @@ final class FixController {
             bail("Couldn't keep the formatting here — nothing was changed"); return
         }
 
-        // Step 5 shows the preview here.
+        if needsPreview(kind) && preApproved == nil {
+            guard await PreviewPanel.shared.ask(title: title(kind), original: c.plain, edits: edits,
+                                                anchor: nil, returnTo: app) else {
+                if c.didSelectAll { Keystrokes.rightArrow() }
+                return
+            }
+        }
+
         // Never paste into something else: the user may have switched app or field meanwhile.
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
               sameElement(focusBefore, focusedElement(of: app))
         else {
-            saved.restore()
             Toast.show("Focus changed — nothing was pasted", symbol: "exclamationmark.triangle.fill", duration: 2.5)
             return
         }
+        let before = ClipboardText.Snapshot.take()
         let ours = await ClipboardText.paste(plain: fixed, rtf: rtf, html: html,
                                              settle: Self.isSlowToPaste(app.bundleIdentifier) ? 1.5 : 0.7)
         // If the user copied something in the meantime, keep that instead.
-        if NSPasteboard.general.changeCount == ours { saved.restore() }
-        last = (c.plain, fixed)
+        if NSPasteboard.general.changeCount == ours { before.restore() }
+        last = .copied(original: c.plain)
         fixedToast(edits.count - skipped)
+    }
+
+    // MARK: Restore last
+
+    func restoreLast() async {
+        guard !busy, let last else { return }
+        switch last {
+        case .inPlace(let el, let pid, let original, let fixed):
+            let current: String? = AXText.copy(el, kAXValueAttribute)
+            if current == fixed {
+                let t = AXTarget(element: el, pid: pid, appName: "", bundleID: nil, value: fixed,
+                                 selection: NSRange(location: (fixed as NSString).length, length: 0))
+                if await AXText.apply(WordDiff.edits(from: fixed, to: original), to: t) == .applied {
+                    self.last = nil
+                    Toast.show("Restored original", symbol: "arrow.uturn.backward.circle.fill")
+                    return
+                }
+            }
+            copyForManualRestore(original)
+        case .copied(let original):
+            copyForManualRestore(original)
+        }
+    }
+
+    private func copyForManualRestore(_ text: String) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        Toast.show("Original text copied — paste it to restore", symbol: "doc.on.clipboard", duration: 3)
     }
 
     // MARK: Helpers
@@ -163,6 +250,5 @@ final class FixController {
     }
 
     private func hasWords(_ s: String) -> Bool { !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private func engineError() { Toast.show("Grammar engine error", symbol: "exclamationmark.triangle.fill") }
     private func fixedToast(_ n: Int) { Toast.show(n == 1 ? "Fixed 1 issue" : "Fixed \(n) issues") }
 }

@@ -6,7 +6,7 @@ A private, offline, system-wide English grammar fixer for macOS. Press **⌥⌘G
 - Powered by [Harper](https://github.com/Automattic/harper) (`harper-core`, Apache-2.0).
 - Menu bar only, so there's no Dock icon.
 
-> **Status:** early development. Fixing works in native apps (Notes, TextEdit, Mail…) and, through copy & paste, in browsers and Electron apps. Preview window and full preferences are coming (see [Roadmap](#roadmap)).
+> **Status:** usable. Fix-all hotkey with preview, live underlines, personal dictionary, rule toggles, a local-AI rewrite hotkey (Ollama) and a dictation hook (FluidVoice). Not notarized (see Install).
 
 ## Install
 
@@ -31,6 +31,23 @@ curl -fsSL https://raw.githubusercontent.com/antoniofurioso/grammar-fixer/main/s
 > After updating to a new version, macOS may forget the permission. If the hotkey stops working, open the Accessibility list, remove GrammarFixer with **–**, and turn it on again.
 
 ## Use
+
+| | |
+|---|---|
+| **⌥⌘G** | Fix grammar in the selection (or the whole field). Shows a preview: **↩** apply, **⎋** cancel |
+| **⌃⌥⌘R** | AI rewrite with a local model via [Ollama](https://ollama.com) (always previewed) |
+| Underlines | Red = spelling, orange = grammar, blue = style. Hover for the fix, click to apply or add to dictionary |
+| Menu | Fix now · AI rewrite · Restore last · Underline while typing · Pause · Preferences |
+
+Preferences: shortcuts, preview on/off, underlines on/off, open at login, personal dictionary, rule categories, Ollama model & rewrite style, dictation endpoint.
+
+**Dictation (FluidVoice or any app with an "OpenAI-compatible" provider):** turn on Preferences → Dictation, then add a provider with base URL `http://127.0.0.1:11500/v1`, any API key, model `grammar-fixer` (or `grammar-fixer-rewrite` for grammar + AI rewrite). Transcripts come back corrected. The endpoint listens on this Mac only and refuses web pages.
+
+**Automation:** `open grammarfixer://fix`, `grammarfixer://rewrite`, `grammarfixer://restore` (always previewed).
+
+**AI rewrite setup:** `brew install ollama && brew services start ollama && ollama pull llama3.2`, then pick the model in Preferences → AI Rewrite.
+
+Details:
 
 - Select text and press **⌥⌘G** to fix the selection, or press it with nothing selected to fix the whole field.
 - Native Mac apps are edited in place, so formatting and **⌘Z** undo are kept.
@@ -66,11 +83,11 @@ Releases: pushing a tag `vX.Y.Z` builds the app on GitHub Actions and attaches `
 2. ✅ Menu bar app, hotkey and Accessibility permission flow
 3. ✅ Fix in place via the Accessibility API (Notes, TextEdit, Safari)
 4. ✅ Clipboard fallback (Chrome, Google Docs), keeping formatting
-5. Preview window, undo/restore, "No issues" toast
-6. Preferences: launch at login, personal dictionary, rule categories
-7. Signed and notarized build
-
-Later: a "Rewrite" hotkey using a local AI model (Ollama).
+5. ✅ Preview window, undo/restore, "No issues" toast
+6. ✅ Preferences: launch at login, personal dictionary, rule categories
+7. ⏸ Signed and notarized build (skipped for now)
+8. ✅ Live underlines while typing
+9. ✅ AI "Rewrite" hotkey (Ollama) and dictation endpoint (FluidVoice)
 
 ## License
 
