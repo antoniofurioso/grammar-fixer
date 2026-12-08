@@ -334,9 +334,21 @@ private final class SuggestionPopover {
         bg.addSubview(stack)
         stack.frame = bg.bounds
         p.contentView = bg
-        p.setFrameOrigin(NSPoint(x: r.minX, y: r.minY - size.height - 4))
+        p.setFrameOrigin(Self.origin(size: size, word: r))
         p.orderFrontRegardless()
         panel = p
+    }
+
+    /// Just below the word, or just above it when there's no room below; kept on the word's screen.
+    static func origin(size: NSSize, word r: NSRect) -> NSPoint {
+        let center = NSPoint(x: r.midX, y: r.midY)
+        let screen = NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main
+        let vf = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        var y = r.minY - size.height - 4                 // below
+        if y < vf.minY + 4 { y = r.maxY + 4 }            // no room: above
+        y = min(max(y, vf.minY + 4), vf.maxY - size.height - 4)
+        let x = min(max(r.minX, vf.minX + 4), vf.maxX - size.width - 4)
+        return NSPoint(x: x, y: y)
     }
 
     func hideSoon() {

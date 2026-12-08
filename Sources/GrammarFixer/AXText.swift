@@ -88,8 +88,17 @@ enum AXText {
             return .applied
         }
         if same(now, t.value) {
-            _ = setRange(t.element, t.selection)
-            return .unchanged
+            // The app ignores direct text edits (common in browsers). Next smoothest way: select just
+            // each word and type the fix, like the user would. No whole-field redraw; undo works.
+            if await typeEdits(edits, into: t), same(await settledValue(t, expected), expected) {
+                restoreSelection(t, edits: edits)
+                return .applied
+            }
+            if same(currentValue(of: t), t.value) {
+                _ = setRange(t.element, t.selection)
+                return .unchanged
+            }
+            now = currentValue(of: t)
         }
         // Half-applied: try to land on the corrected text in one go (only plain value set left).
         if isSettable(t.element, kAXValueAttribute),
@@ -99,6 +108,74 @@ enum AXText {
             return .applied
         }
         return .partial
+    }
+
+    /// Value after giving the app a moment to update.
+    private static func settledValue(_ t: AXTarget, _ expected: String) async -> String? {
+        var now = currentValue(of: t)
+        for _ in 0..<12 where !same(now, expected) {
+            try? await Task.sleep(nanoseconds: 25_000_000)
+            now = currentValue(of: t)
+        }
+        return now
+    }
+
+    /// Selects each edit's range through Accessibility and types the replacement with synthetic
+    /// key events. Only when the app is in front, accepts selection changes, and no modifier key is held.
+    private static func typeEdits(_ edits: [TextEdit], into t: AXTarget) async -> Bool {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == t.pid else { return false }
+        // Typed characters must not combine with the user's ⌥⌘ from the hotkey.
+        let mods: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]
+        for _ in 0..<75 where !CGEventSource.flagsState(.combinedSessionState).intersection(mods).isEmpty {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        guard CGEventSource.flagsState(.combinedSessionState).intersection(mods).isEmpty else { return false }
+        for e in edits.reversed() {
+            guard setRange(t.element, e.range), selectedRange(t.element) == e.range else { return false }
+            if e.replacement.isEmpty {
+                postKey(51) // Delete removes the selection
+            } else {
+                typeText(e.replacement)
+            }
+            try? await Task.sleep(nanoseconds: 15_000_000) // let the app process before the next selection
+        }
+        return true
+    }
+
+    private static func selectedRange(_ el: AXUIElement) -> NSRange? {
+        guard let v: AXValue = copy(el, kAXSelectedTextRangeAttribute) else { return nil }
+        var r = CFRange()
+        guard AXValueGetValue(v, .cfRange, &r) else { return nil }
+        return NSRange(location: r.location, length: r.length)
+    }
+
+    /// Types text as Unicode key events (replaces the current selection).
+    private static func typeText(_ s: String) {
+        let src = CGEventSource(stateID: .privateState)
+        let units = Array(s.utf16)
+        var i = 0
+        while i < units.count {
+            var chunk = Array(units[i..<min(i + 16, units.count)])
+            // Don't split a surrogate pair across events.
+            if chunk.count == 16, UTF16.isLeadSurrogate(chunk[15]) { chunk.removeLast() }
+            let down = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: true)
+            let up = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: false)
+            down?.flags = []; up?.flags = []
+            down?.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
+            up?.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
+            down?.post(tap: .cghidEventTap)
+            up?.post(tap: .cghidEventTap)
+            i += chunk.count
+        }
+    }
+
+    private static func postKey(_ code: CGKeyCode) {
+        let src = CGEventSource(stateID: .privateState)
+        let down = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: true)
+        let up = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: false)
+        down?.flags = []; up?.flags = []
+        down?.post(tap: .cghidEventTap)
+        up?.post(tap: .cghidEventTap)
     }
 
     private static func same(_ a: String?, _ b: String) -> Bool {
