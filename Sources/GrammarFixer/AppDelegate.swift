@@ -8,10 +8,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let preferences = PreferencesWindow()
     private var pauseItem: NSMenuItem!
     private var fixItem: NSMenuItem!
-    private var fixer: TextTransformer?
+    private var fixController: FixController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if let harper = Harper(dialect: .american) { fixer = HarperFixer(harper: harper) }
+        if let harper = Harper(dialect: .american) {
+            fixController = FixController(transformer: HarperFixer(harper: harper))
+        }
         setUpMenu()
 
         NotificationCenter.default.addObserver(forName: Settings.didChange, object: nil, queue: .main) { [weak self] _ in
@@ -83,11 +85,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onboarding.show()
             return
         }
-        guard fixer != nil else {
+        guard let fixController else {
             Toast.show("Grammar engine failed to load", symbol: "exclamationmark.triangle.fill")
             return
         }
-        // Step 3 replaces this with: read focused text (AX) → fix → write back.
-        Toast.show("Hotkey works ✓ (fixing arrives in step 3)", symbol: "keyboard")
+        Task { await fixController.run() }
     }
 }

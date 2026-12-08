@@ -7,3 +7,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 rm -f "$(swift build -c release --show-bin-path)/harper-test" # force relink against fresh Rust lib
 swift run -c release harper-test
+# HTMLPatch tests (compiled standalone: the app target is an executable)
+OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
+swiftc -O "$ROOT/Tests/HTMLPatch/main.swift" "$ROOT/Sources/GrammarFixer/HTMLPatch.swift" -o "$OUT/htmlpatch-test"
+"$OUT/htmlpatch-test"

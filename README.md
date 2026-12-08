@@ -6,7 +6,7 @@ A private, offline, system-wide English grammar fixer for macOS. Press **⌥⌘G
 - Powered by [Harper](https://github.com/Automattic/harper) (`harper-core`, Apache-2.0).
 - Menu bar only, so there's no Dock icon.
 
-> **Status:** early development. The menu bar app, hotkey and permission flow work. In-place fixing comes next (see [Roadmap](#roadmap)).
+> **Status:** early development. Fixing works in native apps (Notes, TextEdit, Mail…) and, through copy & paste, in browsers and Electron apps. Preview window and full preferences are coming (see [Roadmap](#roadmap)).
 
 ## Install
 
@@ -33,6 +33,9 @@ curl -fsSL https://raw.githubusercontent.com/antoniofurioso/grammar-fixer/main/s
 ## Use
 
 - Select text and press **⌥⌘G** to fix the selection, or press it with nothing selected to fix the whole field.
+- Native Mac apps are edited in place, so formatting and **⌘Z** undo are kept.
+- Where that isn't possible (Chrome, Google Docs, Slack…), it copies the text, fixes it and pastes it back. Formatting is kept, ⌘Z undoes it, and your clipboard is restored afterwards.
+- Password fields are never touched.
 - Menu bar icon: **Fix now**, **Pause**, **Preferences…** (change the hotkey), **Quit**.
 
 ## Build from source
@@ -40,7 +43,8 @@ curl -fsSL https://raw.githubusercontent.com/antoniofurioso/grammar-fixer/main/s
 You need the [Rust toolchain](https://rustup.rs) and the Xcode Command Line Tools (`xcode-select --install`).
 
 ```bash
-./scripts/test.sh             # Rust tests + Swift smoke test
+./scripts/create-signing-cert.sh   # once: local signing identity, so macOS keeps the Accessibility permission across rebuilds
+./scripts/test.sh             # Rust tests + Swift smoke test + HTML patch tests
 ./scripts/build-app.sh 0.1.0  # → dist/GrammarFixer.app and dist/GrammarFixer.zip
 ```
 
@@ -60,8 +64,8 @@ Releases: pushing a tag `vX.Y.Z` builds the app on GitHub Actions and attaches `
 
 1. ✅ Rust wrapper and Swift test
 2. ✅ Menu bar app, hotkey and Accessibility permission flow
-3. Fix in place via the Accessibility API (Notes, Safari)
-4. Clipboard fallback (Chrome, Google Docs)
+3. ✅ Fix in place via the Accessibility API (Notes, TextEdit, Safari)
+4. ✅ Clipboard fallback (Chrome, Google Docs), keeping formatting
 5. Preview window, undo/restore, "No issues" toast
 6. Preferences: launch at login, personal dictionary, rule categories
 7. Signed and notarized build

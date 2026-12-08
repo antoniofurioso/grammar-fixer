@@ -1,0 +1,145 @@
+import AppKit
+import ApplicationServices
+
+/// The focused text field of another app, as read through the Accessibility API.
+struct AXTarget {
+    let element: AXUIElement
+    let pid: pid_t
+    let appName: String
+    let bundleID: String?
+    /// Full field text.
+    let value: String
+    /// Current selection (UTF-16). length 0 = just a caret.
+    let selection: NSRange
+}
+
+/// Method A: read / write text in place via AXUIElement.
+enum AXText {
+    enum ReadError: Error { case noFocusedElement, secureField, noTextValue, unreliableSelection }
+
+    enum ApplyResult {
+        /// Field now holds the corrected text.
+        case applied
+        /// Nothing changed: this app doesn't accept AX edits → try the clipboard method.
+        case unchanged
+        /// Some edits landed but not all, and it couldn't be repaired. ⌘Z in the app may help.
+        case partial
+    }
+
+    private static let timeout: Float = 1.0
+
+    static func readFocused() -> Result<AXTarget, ReadError> {
+        guard let app = NSWorkspace.shared.frontmostApplication else { return .failure(.noFocusedElement) }
+        let appEl = AXUIElementCreateApplication(app.processIdentifier)
+        let sys = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(appEl, timeout)
+        AXUIElementSetMessagingTimeout(sys, timeout)
+
+        guard let el: AXUIElement = copy(appEl, kAXFocusedUIElementAttribute) ?? copy(sys, kAXFocusedUIElementAttribute)
+        else { return .failure(.noFocusedElement) }
+        AXUIElementSetMessagingTimeout(el, timeout)
+
+        let role: String? = copy(el, kAXRoleAttribute)
+        let subrole: String? = copy(el, kAXSubroleAttribute)
+        if role == "AXSecureTextField" || subrole == "AXSecureTextField" { return .failure(.secureField) }
+
+        guard let value: String = copy(el, kAXValueAttribute), !value.isEmpty else { return .failure(.noTextValue) }
+        let len = (value as NSString).length
+        var sel = NSRange(location: len, length: 0)
+        if let v: AXValue = copy(el, kAXSelectedTextRangeAttribute) {
+            var r = CFRange()
+            guard AXValueGetValue(v, .cfRange, &r), r.location >= 0, r.length >= 0, r.location + r.length <= len
+            else { return .failure(.unreliableSelection) }
+            sel = NSRange(location: r.location, length: r.length)
+            // The app's ranges must agree with its value, or our edits would land in the wrong place.
+            if sel.length > 0, let selected: String = copy(el, kAXSelectedTextAttribute),
+               selected != (value as NSString).substring(with: sel) {
+                return .failure(.unreliableSelection)
+            }
+        }
+        return .success(AXTarget(element: el, pid: app.processIdentifier, appName: app.localizedName ?? "this app",
+                                 bundleID: app.bundleIdentifier, value: value, selection: sel))
+    }
+
+    /// Current text of the target field, or nil if unreadable.
+    static func currentValue(of t: AXTarget) -> String? { copy(t.element, kAXValueAttribute) }
+
+    /// Applies `edits` (absolute UTF-16 ranges into `t.value`) back to front by selecting each range
+    /// and replacing the selected text. Keeps rich-text formatting and lets the app record undo.
+    static func apply(_ edits: [TextEdit], to t: AXTarget) async -> ApplyResult {
+        let edits = edits.sanitized(length: (t.value as NSString).length)
+        let expected = edits.applied(to: t.value)
+
+        for e in edits.reversed() {
+            guard setRange(t.element, e.range),
+                  AXUIElementSetAttributeValue(t.element, kAXSelectedTextAttribute as CFString,
+                                               e.replacement as CFString) == .success
+            else { break }
+        }
+
+        // Some apps update their value asynchronously: give them a moment before judging.
+        var now = currentValue(of: t)
+        for _ in 0..<8 where !same(now, expected) {
+            try? await Task.sleep(nanoseconds: 25_000_000)
+            now = currentValue(of: t)
+        }
+        if same(now, expected) {
+            restoreSelection(t, edits: edits)
+            return .applied
+        }
+        if same(now, t.value) {
+            _ = setRange(t.element, t.selection)
+            return .unchanged
+        }
+        // Half-applied: try to land on the corrected text in one go (only plain value set left).
+        if isSettable(t.element, kAXValueAttribute),
+           AXUIElementSetAttributeValue(t.element, kAXValueAttribute as CFString, expected as CFString) == .success,
+           same(currentValue(of: t), expected) {
+            restoreSelection(t, edits: edits)
+            return .applied
+        }
+        return .partial
+    }
+
+    private static func same(_ a: String?, _ b: String) -> Bool {
+        guard let a else { return false }
+        return a == b || a.replacingOccurrences(of: "\r\n", with: "\n") == b.replacingOccurrences(of: "\r\n", with: "\n")
+    }
+
+    /// Selection after fixing: the corrected selection if there was one, else the caret where it was.
+    private static func restoreSelection(_ t: AXTarget, edits: [TextEdit]) {
+        let newLength = (edits.applied(to: t.value) as NSString).length
+        /// Old position → new position. Edits are sorted; a position inside an edit moves to its end.
+        func map(_ pos: Int) -> Int {
+            var delta = 0
+            for e in edits {
+                let end = e.range.location + e.range.length
+                let replLen = (e.replacement as NSString).length
+                if end <= pos { delta += replLen - e.range.length }
+                else if e.range.location < pos { return min(e.range.location + delta + replLen, newLength) }
+                else { break }
+            }
+            return min(max(pos + delta, 0), newLength)
+        }
+        let start = map(t.selection.location)
+        let end = t.selection.length > 0 ? max(start, map(t.selection.location + t.selection.length)) : start
+        _ = setRange(t.element, NSRange(location: start, length: end - start))
+    }
+
+    static func setRange(_ el: AXUIElement, _ r: NSRange) -> Bool {
+        var cf = CFRange(location: r.location, length: r.length)
+        guard let v = AXValueCreate(.cfRange, &cf) else { return false }
+        return AXUIElementSetAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, v) == .success
+    }
+
+    private static func isSettable(_ el: AXUIElement, _ attr: String) -> Bool {
+        var b = DarwinBoolean(false)
+        return AXUIElementIsAttributeSettable(el, attr as CFString, &b) == .success && b.boolValue
+    }
+
+    static func copy<T>(_ el: AXUIElement, _ attr: String) -> T? {
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, attr as CFString, &v) == .success else { return nil }
+        return v as? T
+    }
+}
