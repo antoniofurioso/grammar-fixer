@@ -41,6 +41,8 @@ curl -fsSL https://raw.githubusercontent.com/antoniofurioso/grammar-fixer/main/s
 
 Checking uses three engines, all on this Mac: **Harper** (built in, instant), **LanguageTool** (thousands of rules, optional: `brew install languagetool && brew services start languagetool`) and **AI proofreading** with your Ollama model (catches real-word mistakes such as "god" → "good"). Purple underlines are AI findings.
 
+How a full fix works: the AI model proposes small fixes first (1–2 words at a time; anything that rewords is discarded), then the rules fix what is left, one fix per sentence until clean. On our 118-sentence benchmark (`python3 Tests/Benchmark/bench.py app`): Harper alone 43%, LanguageTool 64%, llama3.2 alone 85%, **combined 88%**, with 19/20 correct sentences left untouched.
+
 Preferences: shortcuts, preview on/off, underlines on/off, open at login, personal dictionary, rule categories, Ollama model & rewrite style, dictation endpoint.
 
 **Dictation (FluidVoice or any app with an "OpenAI-compatible" provider):** turn on Preferences → Dictation, then add a provider with base URL `http://127.0.0.1:11500/v1`, any API key, model `grammar-fixer` (or `grammar-fixer-rewrite` for grammar + AI rewrite). Transcripts come back corrected. The endpoint listens on this Mac only and refuses web pages.

@@ -1,0 +1,119 @@
+# input<TAB>accepted correction(s) separated by " || ". "=" means the sentence is already correct.
+This apples is not god for health.	These apples are not good for health. || This apple is not good for health. || These apples are not good for your health. || This apple is not good for your health.
+He go to school every day.	He goes to school every day.
+She don't like coffee.	She doesn't like coffee.
+They was at the party last night.	They were at the party last night.
+The list of items are on the table.	The list of items is on the table.
+My brother have two cars.	My brother has two cars.
+Everyone are welcome.	Everyone is welcome.
+These apple are very sweet.	These apples are very sweet. || This apple is very sweet.
+I have a apple in my bag.	I have an apple in my bag.
+He is an good teacher.	He is a good teacher.
+It was a honor to meet you.	It was an honor to meet you.
+She is a university student.	=
+The dog wagged it's tail.	The dog wagged its tail.
+Its going to rain today.	It's going to rain today.
+Your welcome to join us.	You're welcome to join us.
+Is this you're car?	Is this your car?
+Their going to the cinema.	They're going to the cinema.
+I left my keys over their.	I left my keys over there.
+The kids lost there toys.	The kids lost their toys.
+She is taller then her sister.	She is taller than her sister.
+First we eat, than we work.	First we eat, then we work.
+It is to hot outside.	It is too hot outside.
+I want to go to.	I want to go too.
+I could of done better.	I could have done better. || I could've done better.
+You should of told me.	You should have told me. || You should've told me.
+Yesterday I buyed a new phone.	Yesterday I bought a new phone.
+He goed home early.	He went home early.
+She has wrote three books.	She has written three books.
+I have saw that movie.	I have seen that movie.
+The childs are playing outside.	The children are playing outside.
+I need some informations.	I need some information.
+Can you give me some advices?	Can you give me some advice?
+This is more better than before.	This is better than before.
+She is the most smartest girl in class.	She is the smartest girl in class.
+I don't know nothing about it.	I don't know anything about it. || I know nothing about it.
+Me and him went to the store.	He and I went to the store.
+Between you and I, it's a secret.	Between you and me, it's a secret.
+Him and his wife live in Rome.	He and his wife live in Rome.
+Yesterday I go to the gym.	Yesterday I went to the gym.
+Last year we travel to Spain.	Last year we traveled to Spain. || Last year we travelled to Spain.
+I am living here since 2010.	I have been living here since 2010. || I have lived here since 2010.
+I recieved your message.	I received your message.
+This is definately the best option.	This is definitely the best option.
+We need to seperate them.	We need to separate them.
+It happend yesterday.	It happened yesterday.
+I will send it tomorow.	I will send it tomorrow.
+The meeting is on wensday.	The meeting is on Wednesday.
+i think we should go.	I think we should go.
+We met in paris last summer.	We met in Paris last summer.
+I dont know the answer.	I don't know the answer.
+She cant come today.	She can't come today.
+I got a letter form the bank.	I got a letter from the bank.
+Please send me the from by email.	Please send me the form by email.
+Don't loose your keys.	Don't lose your keys.
+The library is very quite.	The library is very quiet.
+The weather will effect our plans.	The weather will affect our plans.
+I accept all of them except one.	=
+Everyone came accept John.	Everyone came except John.
+I will meat you at noon.	I will meet you at noon.
+He is a very good sole player.	=
+I would like a peace of cake.	I would like a piece of cake.
+The principle reason is cost.	The principal reason is cost.
+I need to by some milk.	I need to buy some milk.
+I no the answer.	I know the answer.
+Lets go to the beach.	Let's go to the beach.
+Who's book is this?	Whose book is this?
+It depends of the weather.	It depends on the weather.
+I am agree with you.	I agree with you.
+She is married with a doctor.	She is married to a doctor.
+We discussed about the problem.	We discussed the problem.
+He explained me the rules.	He explained the rules to me.
+I look forward to hear from you.	I look forward to hearing from you.
+She suggested me to leave.	She suggested that I leave. || She suggested I leave. || She suggested that I should leave.
+There is many reasons to stay.	There are many reasons to stay.
+There are a lot of work to do.	There is a lot of work to do.
+Each of the students have a book.	Each of the students has a book.
+Neither of them are ready.	Neither of them is ready.
+Less people came this year.	Fewer people came this year.
+I have less friends than you.	I have fewer friends than you.
+I made alot of mistakes.	I made a lot of mistakes.
+I go there everyday.	I go there every day.
+He is laying on the bed.	He is lying on the bed.
+The the report is ready.	The report is ready.
+I will will call you later.	I will call you later.
+He said that he will come yesterday.	He said that he would come yesterday.
+If I would have known, I would have helped.	If I had known, I would have helped.
+If I was you, I would call her.	If I were you, I would call her.
+She is very interesting in music.	She is very interested in music.
+I am boring in this class.	I am bored in this class.
+He has been working here for two years ago.	He has been working here for two years. || He started working here two years ago.
+How many money do you have?	How much money do you have?
+How much people were there?	How many people were there?
+I has finished the report.	I have finished the report.
+We has a meeting at ten.	We have a meeting at ten.
+Its ready for review, let me know what you thinks.	It's ready for review, let me know what you think. || It's ready for review; let me know what you think. || It's ready for review. Let me know what you think.
+Can you borrow me your pen?	Can you lend me your pen?
+I am going to the home.	I am going home.
+She plays piano very good.	She plays piano very well. || She plays the piano very well.
+He drives very careful.	He drives very carefully.
+Thank you for you help.	Thank you for your help.
+I have went there before.	I have gone there before.
+The data shows a clear trend.	=
+The team is working hard.	=
+I have never been to Japan.	=
+She has lived here for ten years.	=
+Could you please send me the report by Friday?	=
+We are looking forward to meeting you.	=
+The results were better than expected.	=
+Neither John nor Mary was at home.	=
+I would rather stay home tonight.	=
+Their house is bigger than ours.	=
+It's too late to change the plan.	=
+He's the one whose car was stolen.	=
+There are fewer cars on the road today.	=
+I'll send you the details tomorrow.	=
+The company announced its results.	=
+Please let me know if you have any questions.	=
+Our manager approved the budget last week.	=

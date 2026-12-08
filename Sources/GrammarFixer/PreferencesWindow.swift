@@ -295,6 +295,8 @@ private struct RewriteTab: View {
                         ForEach(models, id: \.self) { Text($0).tag($0) }
                     }
                     .onChange(of: model) { _ in save() }
+                    Text("llama3.2 = best quality (≈2 GB RAM while in use). qwen2.5:1.5b = lighter and faster (≈1 GB), slightly less accurate. Used both for proofreading and AI rewrite; it unloads itself when idle.")
+                        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else if models != nil {
                     Text("Ollama is running but has no models. In Terminal run: ollama pull llama3.2")
                         .font(.footnote).foregroundStyle(.orange)
