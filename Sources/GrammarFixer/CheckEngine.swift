@@ -82,6 +82,56 @@ final class CheckEngine: @unchecked Sendable {
         return kept.sorted { $0.range.location < $1.range.location }
     }
 
+    // MARK: Fix all (iterative)
+
+    /// Corrected text. Rule engines often propose *alternative* fixes for one mistake
+    /// ("This→These", "apples→apple", "is→are"); applying all at once makes it worse. So: apply the
+    /// first fix of each sentence, re-check, repeat. Then the AI polishes what rules can't see.
+    func fixAll(_ text: String, _ o: Options) async -> (fixed: String, messages: [String])? {
+        var rules = o
+        rules.ai = false
+        var current = text
+        var messages: [String] = []
+        for pass in 0..<6 {
+            guard let issues = await check(current, rules) else { return pass == 0 ? nil : (current, messages) }
+            let edits = Self.firstPerSentence(issues.filter { $0.suggestion != nil }, in: current)
+            if edits.isEmpty { break }
+            messages += edits.map(\.message)
+            current = edits.map { TextEdit(range: $0.range, replacement: $0.suggestion!, message: $0.message) }
+                .sanitized(length: (current as NSString).length).applied(to: current)
+        }
+        if o.ai {
+            var aiOnly = o
+            aiOnly.languageTool = false
+            let ai = await aiProofread(current, o).filter { !o.disabledKinds.contains($0.kind) }
+            let edits = ai.compactMap { i in i.suggestion.map { TextEdit(range: i.range, replacement: $0, message: i.message) } }
+            if !edits.isEmpty {
+                messages += edits.map(\.message)
+                current = edits.sanitized(length: (current as NSString).length).applied(to: current)
+            }
+        }
+        return (current, messages)
+    }
+
+    /// One issue per sentence (the first), so alternatives for the same mistake don't stack up.
+    static func firstPerSentence(_ issues: [Issue], in text: String) -> [Issue] {
+        let ns = text as NSString
+        var seenSentences = Set<Int>()
+        var out: [Issue] = []
+        for i in issues.sorted(by: { $0.range.location < $1.range.location }) {
+            // Sentence = index of the last ". ", "! ", "? " or newline before the issue.
+            var start = i.range.location
+            while start > 0 {
+                let c = ns.character(at: start - 1)
+                if c == 10 { break }
+                if start >= 2, [46, 33, 63].contains(ns.character(at: start - 2)), c == 32 { break }
+                start -= 1
+            }
+            if seenSentences.insert(start).inserted { out.append(i) }
+        }
+        return out
+    }
+
     // MARK: LanguageTool (local server)
 
     private static let ltSession: URLSession = {
@@ -171,9 +221,12 @@ struct EngineFixer: TextTransformer {
     var name: String { "Fix grammar" }
 
     func edits(for text: String) async -> [TextEdit]? {
-        guard let issues = await engine.check(text, options) else { return nil }
-        return issues.compactMap { i in
-            i.suggestion.map { TextEdit(range: i.range, replacement: $0, message: i.message) }
-        }.sanitized(length: (text as NSString).length)
+        guard let r = await engine.fixAll(text, options) else { return nil }
+        // Minimal edits against the original (keeps formatting when applied in place).
+        let edits = WordDiff.edits(from: text, to: r.fixed)
+        let note = Array(Set(r.messages.filter { !$0.isEmpty })).sorted()
+        return edits.enumerated().map { n, e in
+            TextEdit(range: e.range, replacement: e.replacement, message: n < note.count ? note[n] : "")
+        }
     }
 }
