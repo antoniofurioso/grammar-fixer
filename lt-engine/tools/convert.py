@@ -244,9 +244,21 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         with zipfile.ZipFile(LT / 'libs/english-pos-dict.jar') as z:
-            for n in ('english.dict', 'english.info'):
+            for n in ('english.dict', 'english.info', 'english_synth.dict', 'english_synth.info'):
                 z.extract(f'org/languagetool/resource/en/{n}', tmp)
         lines = decompile(Path(tmp) / 'org/languagetool/resource/en/english.dict')
+        synth_lines = decompile(Path(tmp) / 'org/languagetool/resource/en/english_synth.dict')
+    # Synthesis dictionary: "form+lemma|tag" → lemma, tag, form (minus LanguageTool's do-not-synthesize list).
+    skip = {tuple(l.split('\t')) for l in (RES / 'do-not-synthesize.txt').read_text(encoding='utf-8').splitlines()
+            if l and not l.startswith('#')}
+    synth = set()
+    for l in synth_lines:
+        form, _, rest = l.partition('+')
+        lemma, _, tag = rest.partition('|')
+        if form and lemma and tag and (form, lemma, tag) not in skip:
+            synth.add((lemma, tag, form))
+    with gzip.open(OUT / 'synth.tsv.gz', 'wt', encoding='utf-8') as f:
+        for r in sorted(synth): f.write('\t'.join(r) + '\n')
     rows = set()
     for l in lines:
         p = l.split('+')
@@ -263,6 +275,7 @@ def main():
     with gzip.open(OUT / 'disambig.json.gz', 'wt', encoding='utf-8') as f: json.dump(dis, f, ensure_ascii=False, separators=(',', ':'))
     mw = [l for l in (RES / 'multiwords.txt').read_text(encoding='utf-8').splitlines() if l and not l.startswith('#')]
     with gzip.open(OUT / 'multiwords.tsv.gz', 'wt', encoding='utf-8') as f: f.write('\n'.join(mw) + '\n')
+    print(f'synth: {len(synth)} entries')
     print(f'dict: {len(rows)} entries, rules: {len(rules)}, disambiguation: {len(dis)}, multiwords: {len(mw)}')
     print('examples:', sum(len(r.get("examples", [])) for r in rules))
     for p in sorted(OUT.iterdir()): print(f'  {p.name}: {p.stat().st_size // 1024} KB')

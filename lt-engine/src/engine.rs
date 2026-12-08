@@ -63,11 +63,13 @@ fn gunzip(b: &[u8]) -> String {
 static DICT: &[u8] = include_bytes!("../data/dict.tsv.gz");
 static RULES: &[u8] = include_bytes!("../data/rules.json.gz");
 static DISAMBIG: &[u8] = include_bytes!("../data/disambig.json.gz");
+static SYNTH: &[u8] = include_bytes!("../data/synth.tsv.gz");
 
 impl Engine {
     /// Engine with the bundled English data. `include_off` also loads rules that are off by default.
     pub fn new(include_off: bool) -> Self {
-        let dict = Dictionary::from_gz(DICT);
+        let mut dict = Dictionary::from_gz(DICT);
+        dict.load_synth(SYNTH);
         let jrules: Vec<JRule> = serde_json::from_str(&gunzip(RULES)).expect("rules.json");
         let jdis: Vec<JDisambig> = serde_json::from_str(&gunzip(DISAMBIG)).expect("disambig.json");
         let mut rc = RegexCache::default();
@@ -143,9 +145,15 @@ impl Engine {
                 self.apply_rule(r, &s, text, &mut out);
             }
         }
-        out.sort_by_key(|m| (m.start, m.end));
-        out.dedup_by(|a, b| a.rule_id == b.rule_id && a.start == b.start && a.end == b.end);
-        out
+        // Within one rule group, the first sub-rule that matches wins over overlapping later ones.
+        out.sort_by(|a, b| (a.rule_id.as_str(), a.start, a.sub).cmp(&(b.rule_id.as_str(), b.start, b.sub)));
+        let mut kept: Vec<RuleMatch> = vec![];
+        for m in out {
+            let clash = kept.iter().any(|k| k.rule_id == m.rule_id && k.start < m.end && m.start < k.end);
+            if !clash { kept.push(m); }
+        }
+        kept.sort_by_key(|m| (m.start, m.end));
+        kept
     }
 
     // ------------------------------------------------------------ disambiguation
@@ -390,6 +398,10 @@ fn render_match(m: &JMatch, ctx: &Ctx) -> Vec<String> {
                 };
                 for f in forms { if !values.contains(&f) { values.push(f); } }
             }
+        }
+        // Clitics ("'ve", "'s") only replace clitics.
+        if !orig.starts_with('\'') && !orig.starts_with('’') {
+            values.retain(|v| !v.starts_with('\'') && !v.starts_with('’'));
         }
         if values.is_empty() { values.push(orig.clone()); }
     } else {
