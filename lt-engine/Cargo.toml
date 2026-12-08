@@ -1,0 +1,19 @@
+[package]
+name = "lt-engine"
+version = "0.1.0"
+edition = "2024"
+license = "LGPL-2.1-or-later"
+description = "Fast, self-contained English grammar rule engine that runs LanguageTool's English rules (LGPL-2.1) in Rust"
+
+[dependencies]
+fst = "0.4"
+regex = "1"
+fancy-regex = "0.14"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+flate2 = "1"
+
+[dev-dependencies]
+
+[profile.release]
+opt-level = 3
