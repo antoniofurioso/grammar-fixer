@@ -161,6 +161,8 @@ def rule(r, cat, group, src, n):
     off = cat.get('default') == 'off' or (group is not None and group.get('default') in ('off', 'temp_off')) \
         or r.get('default') in ('off', 'temp_off')
     if off: d['off'] = True
+    tags = ' '.join(x for x in (cat.get('tags'), group.get('tags') if group is not None else None, r.get('tags')) if x)
+    if 'picky' in tags.split(): d['picky'] = True
     opt(d, 'type', r.get('type') or (group.get('type') if group is not None else None))
     p = r.find('pattern')
     if p is not None:

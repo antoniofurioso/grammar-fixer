@@ -53,6 +53,8 @@ pub struct Engine {
     disambig: Vec<Disambig>,
     pub stats: Stats,
     disabled: HashSet<String>,
+    /// Also run rules LanguageTool only uses at its "picky" level (extra style/typography advice).
+    pub picky: bool,
 }
 
 fn gunzip(b: &[u8]) -> String {
@@ -118,7 +120,7 @@ impl Engine {
             if let Ok(d) = c { disambig.push(d); }
         }
         stats.disambig_loaded = disambig.len();
-        Engine { dict, chunker: crate::onlp::Chunker::load(), rules, disambig, stats, disabled: HashSet::new() }
+        Engine { dict, chunker: crate::onlp::Chunker::load(), rules, disambig, stats, disabled: HashSet::new(), picky: false }
     }
 
     /// (rule id, sub-rule number) of every loaded rule.
@@ -142,7 +144,7 @@ impl Engine {
         for s in self.analyze(text) {
             let words = word_set(&s.tokens);
             for r in &self.rules {
-                if self.disabled.contains(&r.j.id) || !satisfies(&r.req, &words) { continue; }
+                if (r.j.picky && !self.picky) || self.disabled.contains(&r.j.id) || !satisfies(&r.req, &words) { continue; }
                 self.apply_rule(r, &s, text, &mut out);
             }
         }

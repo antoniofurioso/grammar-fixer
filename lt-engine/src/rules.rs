@@ -71,6 +71,7 @@ pub struct JRule {
     pub cat: Option<String>,
     pub name: Option<String>,
     #[serde(default)] pub off: bool,
+    #[serde(default)] pub picky: bool,
     pub pattern: Option<Vec<JToken>>,
     pub mark: Option<[usize; 2]>,
     #[serde(default)] pub cs: bool,

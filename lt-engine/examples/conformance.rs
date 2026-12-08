@@ -10,7 +10,8 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let show = args.iter().position(|a| a == "--failures").and_then(|i| args.get(i + 1)).cloned();
     let t0 = Instant::now();
-    let engine = Engine::new(false);
+    let mut engine = Engine::new(false);
+    engine.picky = true; // test every rule against its own examples
     let load = t0.elapsed();
     let mut s = String::new();
     flate2::read::GzDecoder::new(&include_bytes!("../data/rules.json.gz")[..]).read_to_string(&mut s).unwrap();
