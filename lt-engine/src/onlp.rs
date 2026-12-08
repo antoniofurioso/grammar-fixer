@@ -6,8 +6,9 @@ use std::collections::HashMap;
 use std::io::Read;
 
 pub struct Gis {
-    outcomes: Vec<String>,
-    preds: HashMap<String, Vec<(u16, f64)>>,
+    outcomes: Vec<&'static str>,
+    index: fst::Map<&'static [u8]>, // predicate → (offset << 16) | count into `params`
+    params: &'static [u8],          // (u16 outcome, f64 weight) little-endian, 10 bytes each
 }
 
 fn gunzip(b: &[u8]) -> Vec<u8> {
@@ -16,38 +17,28 @@ fn gunzip(b: &[u8]) -> Vec<u8> {
     v
 }
 
-impl Gis {
-    pub fn load(gz: &[u8]) -> Self {
-        let b = gunzip(gz);
-        assert_eq!(&b[..4], b"GIS1");
-        let mut i = 4;
-        let u32_ = |i: &mut usize| { let v = u32::from_le_bytes(b[*i..*i + 4].try_into().unwrap()); *i += 4; v as usize };
-        let u16_ = |i: &mut usize| { let v = u16::from_le_bytes(b[*i..*i + 2].try_into().unwrap()); *i += 2; v as usize };
-        let str_ = |i: &mut usize| { let n = u16_(i); let s = String::from_utf8_lossy(&b[*i..*i + n]).into_owned(); *i += n; s };
-        let n_out = u32_(&mut i);
-        let outcomes = (0..n_out).map(|_| str_(&mut i)).collect();
-        let n_pred = u32_(&mut i);
-        let mut preds = HashMap::with_capacity(n_pred);
-        for _ in 0..n_pred {
-            let name = str_(&mut i);
-            let n = u16_(&mut i);
-            let mut ps = Vec::with_capacity(n);
-            for _ in 0..n {
-                let oc = u16_(&mut i) as u16;
-                let w = f64::from_le_bytes(b[i..i + 8].try_into().unwrap()); i += 8;
-                ps.push((oc, w));
-            }
-            preds.insert(name, ps);
+macro_rules! model {
+    ($name:literal) => {
+        Gis {
+            outcomes: include_str!(concat!(env!("OUT_DIR"), "/", $name, ".outcomes")).split('\n').collect(),
+            index: fst::Map::new(&include_bytes!(concat!(env!("OUT_DIR"), "/", $name, ".fst"))[..]).expect("model fst"),
+            params: include_bytes!(concat!(env!("OUT_DIR"), "/", $name, ".params")),
         }
-        Gis { outcomes, preds }
-    }
+    };
+}
 
+impl Gis {
     /// Normalized outcome probabilities for the given context features.
     pub fn eval(&self, context: &[String]) -> Vec<f64> {
         let mut sums = vec![0.0f64; self.outcomes.len()];
         for c in context {
-            if let Some(ps) = self.preds.get(c) {
-                for &(o, w) in ps { sums[o as usize] += w; }
+            if let Some(v) = self.index.get(c) {
+                let (off, n) = ((v >> 16) as usize, (v & 0xffff) as usize);
+                for k in off..off + n {
+                    let p = &self.params[k * 10..k * 10 + 10];
+                    let o = u16::from_le_bytes([p[0], p[1]]) as usize;
+                    sums[o] += f64::from_le_bytes(p[2..10].try_into().unwrap());
+                }
             }
         }
         let mut norm = 0.0;
@@ -56,7 +47,7 @@ impl Gis {
         sums
     }
 
-    pub fn outcome(&self, i: usize) -> &str { &self.outcomes[i] }
+    pub fn outcome(&self, i: usize) -> &str { self.outcomes[i] }
     fn best(&self, probs: &[f64]) -> usize {
         let mut b = 0;
         for i in 1..probs.len() { if probs[i] > probs[b] { b = i; } }
@@ -116,9 +107,6 @@ pub struct Chunker {
     tagdict: HashMap<String, Vec<String>>,
 }
 
-static TOK: &[u8] = include_bytes!("../data/opennlp/token.model.gz");
-static POS: &[u8] = include_bytes!("../data/opennlp/pos.model.gz");
-static CHUNK: &[u8] = include_bytes!("../data/opennlp/chunker.model.gz");
 static TAGDICT: &[u8] = include_bytes!("../data/opennlp/tagdict.tsv.gz");
 
 fn char_preds(key: &str, c: char, p: &mut Vec<String>) {
@@ -146,7 +134,7 @@ impl Chunker {
         let td = String::from_utf8(gunzip(TAGDICT)).unwrap();
         let tagdict = td.lines().filter_map(|l| l.split_once('\t'))
             .map(|(w, t)| (w.to_string(), t.split(' ').map(String::from).collect())).collect();
-        Chunker { tok: Gis::load(TOK), pos: Gis::load(POS), chunk: Gis::load(CHUNK), tagdict }
+        Chunker { tok: model!("token"), pos: model!("pos"), chunk: model!("chunker"), tagdict }
     }
 
     /// OpenNLP TokenizerME (alphanumeric optimization on).

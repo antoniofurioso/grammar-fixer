@@ -9,7 +9,8 @@ pub type Caps = Vec<(usize, usize)>;
 fn text_test(t: &TextTest, s: &str, lower: &str, cs: bool) -> bool {
     match t {
         TextTest::Any => true,
-        TextTest::Exact(x) => if cs { s == x } else { lower == x },
+        TextTest::Exact(x) => if cs { s == &**x } else { lower == &**x },
+        TextTest::Set(set) => set.contains(if cs { s } else { lower }),
         TextTest::Re(r) => r.is_match(s),
     }
 }

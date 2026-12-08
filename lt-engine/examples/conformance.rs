@@ -14,8 +14,8 @@ fn main() {
     engine.picky = true; // test every rule against its own examples
     let load = t0.elapsed();
     let mut s = String::new();
-    flate2::read::GzDecoder::new(&include_bytes!("../data/rules.json.gz")[..]).read_to_string(&mut s).unwrap();
-    let rules: Vec<JRule> = serde_json::from_str(&s).unwrap();
+    flate2::read::GzDecoder::new(&include_bytes!("../data/rules.jsonl.gz")[..]).read_to_string(&mut s).unwrap();
+    let rules: Vec<JRule> = s.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     let loaded = engine.loaded();
 
     let (mut inc_total, mut inc_found, mut sugg_total, mut sugg_ok) = (0, 0, 0, 0);

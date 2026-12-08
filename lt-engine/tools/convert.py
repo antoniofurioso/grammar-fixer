@@ -328,9 +328,14 @@ def main():
 
     rules = rules_from(RULES / 'grammar.xml', 'grammar') + rules_from(RULES / 'style.xml', 'style') \
         + rules_from(RULES / 'en-US/grammar.xml', 'grammar-US') + rules_from(RULES / 'en-US/style.xml', 'style-US')
-    with gzip.open(OUT / 'rules.json.gz', 'wt', encoding='utf-8') as f: json.dump(rules, f, ensure_ascii=False, separators=(',', ':'))
+    # One JSON object per line: the engine compiles rules while streaming, without a big parse tree.
+    with gzip.open(OUT / 'rules.jsonl.gz', 'wt', encoding='utf-8') as f:
+        for r in rules: f.write(json.dumps(r, ensure_ascii=False, separators=(',', ':')) + '\n')
     dis = disambig_from(RES / 'disambiguation.xml')
-    with gzip.open(OUT / 'disambig.json.gz', 'wt', encoding='utf-8') as f: json.dump(dis, f, ensure_ascii=False, separators=(',', ':'))
+    with gzip.open(OUT / 'disambig.jsonl.gz', 'wt', encoding='utf-8') as f:
+        for d in dis: f.write(json.dumps(d, ensure_ascii=False, separators=(',', ':')) + '\n')
+    for old in ('rules.json.gz', 'disambig.json.gz'):
+        if (OUT / old).exists(): (OUT / old).unlink()
     mw = [l for l in (RES / 'multiwords.txt').read_text(encoding='utf-8').splitlines() if l and not l.startswith('#')]
     with gzip.open(OUT / 'multiwords.tsv.gz', 'wt', encoding='utf-8') as f: f.write('\n'.join(mw) + '\n')
     convert_opennlp()

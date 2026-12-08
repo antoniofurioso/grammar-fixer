@@ -102,12 +102,21 @@ pub struct JWd { pub text: String, pub lemma: Option<String>, pub pos: Option<St
 // ------------------------------------------------------------------ regex (Java → Rust)
 
 #[derive(Debug, Clone)]
-pub enum Rx { Std(regex::Regex), Fancy(Arc<fancy_regex::Regex>) }
+pub enum Rx {
+    Std(Arc<regex::Regex>),
+    /// ASCII-only pattern compiled without Unicode tables (far smaller); used for POS tags.
+    Bytes(Arc<regex::bytes::Regex>),
+    /// Small footprint engine for simple patterns (tokens are short, so speed is not an issue).
+    Lite(Arc<regex_lite::Regex>),
+    Fancy(Arc<fancy_regex::Regex>),
+}
 
 impl Rx {
     pub fn is_match(&self, s: &str) -> bool {
         match self {
             Rx::Std(r) => r.is_match(s),
+            Rx::Bytes(r) => r.is_match(s.as_bytes()),
+            Rx::Lite(r) => r.is_match(s),
             Rx::Fancy(r) => r.is_match(s).unwrap_or(false),
         }
     }
@@ -116,8 +125,45 @@ impl Rx {
         let rep = java_replacement(rep);
         match self {
             Rx::Std(r) => r.replace_all(s, rep.as_str()).into_owned(),
+            Rx::Bytes(r) => String::from_utf8_lossy(&r.replace_all(s.as_bytes(), rep.as_bytes())).into_owned(),
+            Rx::Lite(r) => r.replace_all(s, rep.as_str()).into_owned(),
             Rx::Fancy(r) => r.replace_all(s, rep.as_str()).into_owned(),
         }
+    }
+}
+
+/// A regex compiled on first use (most rules never run on a given text, so most regexes never
+/// need to exist in memory).
+#[derive(Debug)]
+pub struct Lazy {
+    src: String,
+    ascii: bool,
+    cell: std::sync::OnceLock<Option<Rx>>,
+}
+
+impl Lazy {
+    pub fn get(&self) -> Option<&Rx> {
+        self.cell.get_or_init(|| compile(&self.src, self.ascii)).as_ref()
+    }
+    pub fn is_match(&self, s: &str) -> bool { self.get().map_or(false, |r| r.is_match(s)) }
+    pub fn replace_all(&self, s: &str, rep: &str) -> String {
+        self.get().map_or_else(|| s.to_string(), |r| r.replace_all(s, rep))
+    }
+}
+
+pub type Re = Arc<Lazy>;
+
+fn compile(src: &str, ascii: bool) -> Option<Rx> {
+    if ascii {
+        if let Ok(r) = regex_lite::Regex::new(src) { return Some(Rx::Lite(Arc::new(r))); }
+    }
+    // Simple ASCII patterns: the lightweight engine (ASCII case folding is all they need).
+    if src.is_ascii() && !src.contains("\\p") && !src.contains("\\w") && !src.contains("\\b") {
+        if let Ok(r) = regex_lite::Regex::new(src) { return Some(Rx::Lite(Arc::new(r))); }
+    }
+    match regex::RegexBuilder::new(src).size_limit(1 << 24).build() {
+        Ok(r) => Some(Rx::Std(Arc::new(r))),
+        Err(_) => fancy_regex::Regex::new(src).ok().map(|r| Rx::Fancy(Arc::new(r))),
     }
 }
 
@@ -160,38 +206,41 @@ fn java_to_rust(p: &str) -> String {
 
 #[derive(Default)]
 pub struct RegexCache {
-    cache: HashMap<String, Option<Rx>>,
+    cache: HashMap<(String, bool), Re>,
     pub failed: usize,
 }
 
 impl RegexCache {
     /// Full-match regex. `ci` = case-insensitive.
-    pub fn full(&mut self, p: &str, ci: bool) -> Option<Rx> {
-        let src = format!("{}^(?:{})$", if ci { "(?i)" } else { "" }, java_to_rust(p));
-        self.get(&src)
+    pub fn full(&mut self, p: &str, ci: bool) -> Option<Re> {
+        self.get(format!("{}^(?:{})$", if ci { "(?i)" } else { "" }, java_to_rust(p)), false)
     }
-    pub fn find(&mut self, p: &str, ci: bool) -> Option<Rx> {
-        let src = format!("{}{}", if ci { "(?i)" } else { "" }, java_to_rust(p));
-        self.get(&src)
+    /// Full-match regex over ASCII data (POS tags, chunk tags).
+    pub fn ascii_full(&mut self, p: &str) -> Option<Re> {
+        self.get(format!("^(?:{})$", java_to_rust(p)), true)
     }
-    fn get(&mut self, src: &str) -> Option<Rx> {
-        if let Some(r) = self.cache.get(src) { return r.clone(); }
-        let r = match regex::RegexBuilder::new(src).size_limit(1 << 24).build() {
-            Ok(r) => Some(Rx::Std(r)),
-            Err(_) => match fancy_regex::Regex::new(src) {
-                Ok(r) => Some(Rx::Fancy(Arc::new(r))),
-                Err(_) => { self.failed += 1; None }
-            },
-        };
-        self.cache.insert(src.to_string(), r.clone());
-        r
+    pub fn find(&mut self, p: &str, ci: bool) -> Option<Re> {
+        self.get(format!("{}{}", if ci { "(?i)" } else { "" }, java_to_rust(p)), false)
+    }
+    fn get(&mut self, src: String, ascii: bool) -> Option<Re> {
+        Some(self.cache.entry((src.clone(), ascii))
+            .or_insert_with(|| Arc::new(Lazy { src, ascii, cell: std::sync::OnceLock::new() }))
+            .clone())
     }
 }
 
 // ------------------------------------------------------------------ compiled pattern
 
 #[derive(Debug, Clone)]
-pub enum TextTest { Any, Exact(String), Re(Rx) }
+pub enum TextTest { Any, Exact(Box<str>), Set(Arc<std::collections::HashSet<Box<str>>>), Re(Re) }
+
+/// "years|months|weeks" → a word set (no regex needed).
+fn word_list(p: &str) -> Option<Vec<String>> {
+    if p.is_empty() || p.starts_with('|') || p.ends_with('|') || p.contains("||") { return None; }
+    if p.chars().all(|c| c.is_alphanumeric() || matches!(c, '|' | '\'' | ' ' | '-' | '’')) {
+        Some(p.split('|').map(String::from).collect())
+    } else { None }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Scope { Current, Previous, Next }
@@ -201,7 +250,7 @@ pub struct Elem {
     pub text: TextTest,
     pub infl: bool,
     pub cs: bool,
-    pub pos: Option<Rx>,
+    pub pos: Option<Re>,
     pub neg: bool,
     pub neg_pos: bool,
     pub space: Option<bool>,
@@ -209,40 +258,43 @@ pub struct Elem {
     pub min: usize,
     pub max: usize, // usize::MAX = unlimited
     pub scope: Scope,
-    pub exc: Vec<Elem>,
-    pub and: Vec<Elem>,
-    pub or: Vec<Elem>,
-    pub reference: Option<JMatch>,
-    pub unify: Option<(usize, Vec<String>)>,
+    pub exc: Box<[Elem]>,
+    pub and: Box<[Elem]>,
+    pub or: Box<[Elem]>,
+    pub reference: Option<Box<JMatch>>,
+    pub unify: Option<Box<(usize, Vec<String>)>>,
     /// Chunk tag test (exact or regex), e.g. "B-NP-singular", "E-NP.*".
-    pub chunk: Option<Rx>,
+    pub chunk: Option<Re>,
 }
 
 pub struct Unsupported(pub &'static str);
 
 pub fn compile_elem(t: &JToken, pattern_cs: bool, rc: &mut RegexCache) -> Result<Elem, Unsupported> {
     let chunk = match (&t.chunk, &t.chunk_re) {
-        (Some(c), _) => Some(rc.full(&regex::escape(c), false).ok_or(Unsupported("regex"))?),
-        (None, Some(c)) => Some(rc.full(c, false).ok_or(Unsupported("regex"))?),
+        (Some(c), _) => Some(rc.ascii_full(&regex::escape(c)).ok_or(Unsupported("regex"))?),
+        (None, Some(c)) => Some(rc.ascii_full(c).ok_or(Unsupported("regex"))?),
         _ => None,
     };
     let cs = t.cs.unwrap_or(pattern_cs);
     let text = match t.text.as_deref() {
         None | Some("") => TextTest::Any,
-        Some(x) if t.re => TextTest::Re(rc.full(x, !cs).ok_or(Unsupported("regex"))?),
-        Some(x) => TextTest::Exact(if cs { x.to_string() } else { x.to_lowercase() }),
+        Some(x) if t.re => match word_list(x) {
+            Some(ws) => TextTest::Set(Arc::new(ws.into_iter().map(|w| (if cs { w } else { w.to_lowercase() }).into_boxed_str()).collect())),
+            None => TextTest::Re(rc.full(x, !cs).ok_or(Unsupported("regex"))?),
+        },
+        Some(x) => TextTest::Exact((if cs { x.to_string() } else { x.to_lowercase() }).into_boxed_str()),
     };
     let pos = match t.pos.as_deref() {
         None => None,
-        Some(p) if t.pos_re => Some(rc.full(p, false).ok_or(Unsupported("regex"))?),
-        Some(p) => Some(rc.full(&regex::escape(p), false).ok_or(Unsupported("regex"))?),
+        Some(p) if t.pos_re => Some(rc.ascii_full(p).ok_or(Unsupported("regex"))?),
+        Some(p) => Some(rc.ascii_full(&regex::escape(p)).ok_or(Unsupported("regex"))?),
     };
-    let exc = t.exc.iter().map(|e| compile_elem(e, pattern_cs, rc)).collect::<Result<Vec<_>, _>>()?;
-    let and = t.and_.as_deref().unwrap_or(&[]).iter().map(|e| compile_elem(e, pattern_cs, rc)).collect::<Result<Vec<_>, _>>()?;
-    let or = t.or_.as_deref().unwrap_or(&[]).iter().map(|e| compile_elem(e, pattern_cs, rc)).collect::<Result<Vec<_>, _>>()?;
+    let exc = t.exc.iter().map(|e| compile_elem(e, pattern_cs, rc)).collect::<Result<Box<[_]>, _>>()?;
+    let and = t.and_.as_deref().unwrap_or(&[]).iter().map(|e| compile_elem(e, pattern_cs, rc)).collect::<Result<Box<[_]>, _>>()?;
+    let or = t.or_.as_deref().unwrap_or(&[]).iter().map(|e| compile_elem(e, pattern_cs, rc)).collect::<Result<Box<[_]>, _>>()?;
     let unify = match &t.unify {
-        Some(v) => Some((v["group"].as_u64().unwrap_or(0) as usize,
-                         v["features"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default())),
+        Some(v) => Some(Box::new((v["group"].as_u64().unwrap_or(0) as usize,
+                         v["features"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()))),
         None => None,
     };
     let min = t.min.unwrap_or(1).max(0) as usize;
@@ -251,7 +303,7 @@ pub fn compile_elem(t: &JToken, pattern_cs: bool, rc: &mut RegexCache) -> Result
         text, infl: t.infl, cs, pos, neg: t.neg, neg_pos: t.neg_pos, space: t.space,
         skip: t.skip.unwrap_or(0), min, max: max.max(min),
         scope: match t.scope.as_deref() { Some("previous") => Scope::Previous, Some("next") => Scope::Next, _ => Scope::Current },
-        exc, and, or, reference: t.reference.clone(), unify, chunk,
+        exc, and, or, reference: t.reference.clone().map(Box::new), unify, chunk,
     })
 }
 

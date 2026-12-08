@@ -24,8 +24,8 @@ pub struct RuleMatch {
 struct Rule {
     j: JRule,
     elems: Vec<Elem>,
-    anti: Vec<Vec<Elem>>,
-    regexp: Option<Rx>,
+    anti: std::sync::Arc<Vec<Vec<Elem>>>,
+    regexp: Option<Re>,
     req: Vec<Vec<String>>,
 }
 
@@ -33,7 +33,7 @@ struct Disambig {
     j: JDisambig,
     elems: Vec<Elem>,
     anti: Vec<Vec<Elem>>,
-    pos: Option<Rx>,
+    pos: Option<Re>,
     req: Vec<Vec<String>>,
 }
 
@@ -63,22 +63,24 @@ fn gunzip(b: &[u8]) -> String {
     s
 }
 
-static DICT: &[u8] = include_bytes!("../data/dict.tsv.gz");
-static RULES: &[u8] = include_bytes!("../data/rules.json.gz");
-static DISAMBIG: &[u8] = include_bytes!("../data/disambig.json.gz");
-static SYNTH: &[u8] = include_bytes!("../data/synth.tsv.gz");
+static RULES: &[u8] = include_bytes!("../data/rules.jsonl.gz");
+static DISAMBIG: &[u8] = include_bytes!("../data/disambig.jsonl.gz");
 
 impl Engine {
     /// Engine with the bundled English data. `include_off` also loads rules that are off by default.
     pub fn new(include_off: bool) -> Self {
-        let mut dict = Dictionary::from_gz(DICT);
-        dict.load_synth(SYNTH);
-        let jrules: Vec<JRule> = serde_json::from_str(&gunzip(RULES)).expect("rules.json");
-        let jdis: Vec<JDisambig> = serde_json::from_str(&gunzip(DISAMBIG)).expect("disambig.json");
+        let dict = Dictionary::load();
+        let rules_src = gunzip(RULES);
+        let jrules = rules_src.lines().map(|l| serde_json::from_str::<JRule>(l).expect("rules.jsonl"));
+        let dis_src = gunzip(DISAMBIG);
+        let jdis = dis_src.lines().map(|l| serde_json::from_str::<JDisambig>(l).expect("disambig.jsonl"));
         let mut rc = RegexCache::default();
-        let mut stats = Stats { rules_total: jrules.len(), ..Default::default() };
+        let mut stats = Stats::default();
         let mut rules = vec![];
+        // Rules of one group share their antipatterns: compile each distinct set once.
+        let mut anti_cache: HashMap<String, std::sync::Arc<Vec<Vec<Elem>>>> = HashMap::new();
         for j in jrules {
+            stats.rules_total += 1;
             if j.off && !include_off { stats.off_by_default += 1; continue; }
             let mut bump = |why: &str| *stats.unsupported.entry(why.to_string()).or_default() += 1;
             if j.filter.is_some() { bump("filter (Java code)"); continue; }
@@ -90,15 +92,26 @@ impl Engine {
                     }
                     None => (vec![], vec![]),
                 };
-                let anti = j.anti.iter()
-                    .map(|a| a.iter().map(|t| compile_elem(t, j.cs, &mut rc)).collect::<Result<Vec<_>, _>>())
-                    .collect::<Result<Vec<_>, _>>()?;
+                let key = format!("{}{:?}", j.cs, j.anti);
+                let anti = match anti_cache.get(&key) {
+                    Some(a) => a.clone(),
+                    None => {
+                        let a = std::sync::Arc::new(j.anti.iter()
+                            .map(|a| a.iter().map(|t| compile_elem(t, j.cs, &mut rc)).collect::<Result<Vec<_>, _>>())
+                            .collect::<Result<Vec<_>, _>>()?);
+                        anti_cache.insert(key, a.clone());
+                        a
+                    }
+                };
                 let regexp = match &j.regexp {
                     Some(r) => Some(rc.find(&r.re, !r.cs).ok_or(Unsupported("regex"))?),
                     None => None,
                 };
                 if elems.is_empty() && regexp.is_none() { return Err(Unsupported("empty")); }
-                Ok(Rule { j: j.clone(), elems, anti, regexp, req })
+                // Keep only what checking needs (examples and raw patterns stay out of memory).
+                let mut slim = j.clone();
+                slim.examples = vec![]; slim.anti = vec![]; slim.pattern = None;
+                Ok(Rule { j: slim, elems, anti, regexp, req })
             })();
             match compiled {
                 Ok(r) => rules.push(r),
@@ -114,7 +127,7 @@ impl Engine {
                 let anti = j.anti.iter()
                     .map(|a| a.iter().map(|t| compile_elem(t, false, &mut rc)).collect::<Result<Vec<_>, _>>())
                     .collect::<Result<Vec<_>, _>>()?;
-                let pos = match &j.pos { Some(p) => Some(rc.full(p, false).ok_or(Unsupported("regex"))?), None => None };
+                let pos = match &j.pos { Some(p) => Some(rc.ascii_full(p).ok_or(Unsupported("regex"))?), None => None };
                 Ok(Disambig { req: requirements(&j.pattern), j: j.clone(), elems, anti, pos })
             })();
             if let Ok(d) = c { disambig.push(d); }
@@ -186,6 +199,7 @@ impl Engine {
         if let Some(rx) = &r.regexp {
             let sent = &text[s.start..s.end];
             let re = r.j.regexp.as_ref().unwrap();
+            let Some(rx) = rx.get() else { return };
             for (a, b, groups) in regex_matches(rx, sent, re.mark) {
                 let msg_ctx = |n: usize| groups.get(n).cloned().unwrap_or_default();
                 let (message, suggestions) = render_regexp(&r.j, &msg_ctx);
@@ -463,6 +477,14 @@ fn regex_matches(rx: &Rx, s: &str, mark: usize) -> Vec<(usize, usize, Vec<String
     let mut out = vec![];
     match rx {
         Rx::Std(r) => for c in r.captures_iter(s) {
+            let g = c.get(mark).or(c.get(0)).unwrap();
+            out.push((g.start(), g.end(), (0..c.len()).map(|i| c.get(i).map_or(String::new(), |m| m.as_str().to_string())).collect()));
+        },
+        Rx::Bytes(r) => for c in r.captures_iter(s.as_bytes()) {
+            let g = c.get(mark).or(c.get(0)).unwrap();
+            out.push((g.start(), g.end(), (0..c.len()).map(|i| c.get(i).map_or(String::new(), |m| String::from_utf8_lossy(m.as_bytes()).into_owned())).collect()));
+        },
+        Rx::Lite(r) => for c in r.captures_iter(s) {
             let g = c.get(mark).or(c.get(0)).unwrap();
             out.push((g.start(), g.end(), (0..c.len()).map(|i| c.get(i).map_or(String::new(), |m| m.as_str().to_string())).collect()));
         },

@@ -8,6 +8,7 @@ description = "Fast, self-contained English grammar rule engine that runs Langua
 [dependencies]
 fst = "0.4"
 regex = "1"
+regex-lite = "0.1"
 fancy-regex = "0.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -17,3 +18,7 @@ flate2 = "1"
 
 [profile.release]
 opt-level = 3
+
+[build-dependencies]
+fst = "0.4"
+flate2 = "1"
