@@ -67,15 +67,10 @@ enum Settings {
 
     // MARK: Extra checkers
 
-    /// Use the local LanguageTool server (thousands of extra rules) when it is running.
+    /// Use the built-in LanguageTool English rules (thousands of extra rules).
     static var useLanguageTool: Bool {
         get { bool("useLanguageTool", default: true) }
         set { d.set(newValue, forKey: "useLanguageTool") }
-    }
-
-    static var languageToolURL: String {
-        get { d.string(forKey: "languageToolURL") ?? "http://127.0.0.1:8081" }
-        set { d.set(newValue, forKey: "languageToolURL") }
     }
 
     /// LanguageTool "picky" level: more style and typography suggestions.

@@ -5,4 +5,9 @@ This product includes Harper (https://github.com/Automattic/harper),
 specifically the harper-core crate, developed by Automattic and contributors,
 licensed under the Apache License, Version 2.0.
 
+This product includes lt-engine, which contains data converted from LanguageTool
+(https://languagetool.org), Copyright (C) Daniel Naber, Marcin Milkowski and the
+LanguageTool contributors, licensed under the GNU Lesser General Public License v2.1
+or later; and OpenNLP models (https://opennlp.apache.org), licensed under Apache-2.0.
+
 See LICENSE for the full text of the Apache License, Version 2.0.

@@ -19,6 +19,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var appliedWords: [String]?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Load the built-in rule engine in the background so the first check is instant.
+        Task.detached(priority: .utility) { Rules.warmUp() }
         if let h = Harper(dialect: .american) {
             harper = h
             let engine = CheckEngine(harper: h)

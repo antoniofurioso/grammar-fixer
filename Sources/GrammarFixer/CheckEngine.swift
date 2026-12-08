@@ -14,13 +14,12 @@ struct Issue: Sendable, Equatable {
 
 /// Combines every offline checker:
 /// - Harper: instant, built in.
-/// - LanguageTool: thousands of rules, if its local server runs (brew install languagetool).
+/// - LanguageTool's English rules (~5,700), compiled into the app (lt-engine, no Java/server).
 /// - AI proofread: a local Ollama model catches real-word mistakes ("god" → "good").
 /// Overlapping findings are merged (LanguageTool > Harper > AI); dictionary and rule switches apply to all.
 final class CheckEngine: @unchecked Sendable {
     struct Options: Sendable {
         var languageTool: Bool
-        var languageToolURL: String
         var picky: Bool
         var ai: Bool
         var ollamaURL: String
@@ -29,7 +28,7 @@ final class CheckEngine: @unchecked Sendable {
         var personalWords: Set<String> // lowercased
 
         @MainActor static func current(ai: Bool) -> Options {
-            Options(languageTool: Settings.useLanguageTool, languageToolURL: Settings.languageToolURL,
+            Options(languageTool: Settings.useLanguageTool,
                     picky: Settings.pickyMode, ai: ai && Settings.aiProofread && !Settings.ollamaModel.isEmpty,
                     ollamaURL: Settings.ollamaURL, ollamaModel: Settings.ollamaModel,
                     disabledKinds: Settings.disabledKinds,
@@ -38,9 +37,6 @@ final class CheckEngine: @unchecked Sendable {
     }
 
     let harper: Harper
-    /// Last LanguageTool status, for Preferences.
-    private(set) var languageToolReachable: Bool?
-
     init(harper: Harper) { self.harper = harper }
 
     /// nil only if Harper itself failed.
@@ -132,40 +128,13 @@ final class CheckEngine: @unchecked Sendable {
         return out
     }
 
-    // MARK: LanguageTool (local server)
-
-    private static let ltSession: URLSession = {
-        let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = 6
-        return URLSession(configuration: c, delegate: OllamaRewriter.NoRedirectDelegate(), delegateQueue: nil)
-    }()
+    // MARK: LanguageTool rules (built in: lt-engine)
 
     private func languageTool(_ text: String, _ o: Options) async -> [Issue] {
-        guard let url = URL(string: o.languageToolURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/v2/check"),
-              OllamaRewriter.isLocal(url) else { return [] }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        var form = URLComponents()
-        form.queryItems = [URLQueryItem(name: "text", value: text), URLQueryItem(name: "language", value: "en-US")]
-        if o.picky { form.queryItems?.append(URLQueryItem(name: "level", value: "picky")) }
-        req.httpBody = form.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
-        guard let (data, resp) = try? await Self.ltSession.data(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let matches = json["matches"] as? [[String: Any]]
-        else { languageToolReachable = false; return [] }
-        languageToolReachable = true
-        return matches.compactMap { m in
-            guard let off = m["offset"] as? Int, let l = m["length"] as? Int,
-                  let rule = m["rule"] as? [String: Any] else { return nil }
-            let cat = (rule["category"] as? [String: Any])?["id"] as? String ?? ""
-            let issueType = rule["issueType"] as? String ?? ""
-            let reps = (m["replacements"] as? [[String: Any]])?.compactMap { $0["value"] as? String } ?? []
-            let msg = (m["shortMessage"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (m["message"] as? String ?? "")
-            return Issue(range: NSRange(location: off, length: l), message: m["message"] as? String ?? msg,
-                         suggestion: reps.first, kind: Self.kind(category: cat, issueType: issueType),
-                         source: .languageTool)
+        let found = await Task.detached(priority: .userInitiated) { Rules.check(text, picky: o.picky) }.value ?? []
+        return found.map { m in
+            Issue(range: m.range, message: m.message, suggestion: m.suggestions.first,
+                  kind: Self.kind(category: m.category, issueType: ""), source: .languageTool)
         }
     }
 
@@ -208,13 +177,6 @@ final class CheckEngine: @unchecked Sendable {
         }
     }
 
-    /// Is the LanguageTool server answering? (for Preferences)
-    static func languageToolStatus(_ base: String) async -> Bool {
-        guard let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/v2/languages"),
-              OllamaRewriter.isLocal(url),
-              let (_, r) = try? await ltSession.data(from: url) else { return false }
-        return (r as? HTTPURLResponse)?.statusCode == 200
-    }
 }
 
 /// Fix-all transformer over the combined engine.

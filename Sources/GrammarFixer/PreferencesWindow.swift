@@ -214,27 +214,14 @@ private struct RulesTab: View {
     @State private var picky = Settings.pickyMode
     @State private var ai = Settings.aiProofread
     @State private var aiLive = Settings.aiProofreadLive
-    @State private var ltRunning: Bool?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             GroupBox("Checkers (all run on this Mac)") {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Harper — built in, instant.").font(.callout)
-                    HStack {
-                        Toggle("LanguageTool — thousands of extra rules", isOn: $useLT)
-                            .onChange(of: useLT) { Settings.useLanguageTool = $0; Settings.notifyChanged() }
-                        Spacer()
-                        switch ltRunning {
-                        case .some(true): Label("running", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.caption)
-                        case .some(false): Label("not running", systemImage: "xmark.circle").foregroundStyle(.orange).font(.caption)
-                        case .none: ProgressView().controlSize(.small)
-                        }
-                    }
-                    if ltRunning == false {
-                        Text("Install once in Terminal: brew install languagetool && brew services start languagetool")
-                            .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                    }
+                    Toggle("LanguageTool rules — ~5,700 grammar and style rules, built in", isOn: $useLT)
+                        .onChange(of: useLT) { Settings.useLanguageTool = $0; Settings.notifyChanged() }
                     Toggle("Picky mode (more style and typography suggestions)", isOn: $picky)
                         .onChange(of: picky) { Settings.pickyMode = $0; Settings.notifyChanged() }.disabled(!useLT)
                     Toggle("AI proofreading — catches real-word mistakes like “god” → “good”", isOn: $ai)
@@ -245,7 +232,6 @@ private struct RulesTab: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .task { ltRunning = await CheckEngine.languageToolStatus(Settings.languageToolURL) }
             Text("Turn off kinds of suggestions you don't want.").foregroundStyle(.secondary)
             List(RuleCategory.all, id: \.key) { c in
                 Toggle(isOn: Binding(

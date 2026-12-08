@@ -152,12 +152,15 @@ impl Engine {
         sents
     }
 
-    pub fn check(&self, text: &str) -> Vec<RuleMatch> {
+    pub fn check(&self, text: &str) -> Vec<RuleMatch> { self.check_opts(text, self.picky) }
+
+    /// Like `check`, choosing per call whether picky-only rules run.
+    pub fn check_opts(&self, text: &str, picky: bool) -> Vec<RuleMatch> {
         let mut out = vec![];
         for s in self.analyze(text) {
             let words = word_set(&s.tokens);
             for r in &self.rules {
-                if (r.j.picky && !self.picky) || self.disabled.contains(&r.j.id) || !satisfies(&r.req, &words) { continue; }
+                if (r.j.picky && !picky) || self.disabled.contains(&r.j.id) || !satisfies(&r.req, &words) { continue; }
                 self.apply_rule(r, &s, text, &mut out);
             }
         }

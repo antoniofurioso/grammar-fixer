@@ -39,7 +39,7 @@ curl -fsSL https://raw.githubusercontent.com/antoniofurioso/grammar-fixer/main/s
 | Underlines | Red = spelling, orange = grammar, blue = style. Hover for the fix, click to apply or add to dictionary |
 | Menu | Fix now · AI rewrite · Restore last · Underline while typing · Pause · Preferences |
 
-Checking uses three engines, all on this Mac: **Harper** (built in, instant), **LanguageTool** (thousands of rules, optional: `brew install languagetool && brew services start languagetool`) and **AI proofreading** with your Ollama model (catches real-word mistakes such as "god" → "good"). Purple underlines are AI findings.
+Checking uses three engines, all on this Mac: **Harper** (built in, instant), **LanguageTool's ~5,700 English rules** running in our own Rust engine `lt-engine` (built in — no Java, no server; ~85 MB RAM, a few ms per sentence) and optional **AI proofreading** with your Ollama model (catches real-word mistakes such as "god" → "good"). Purple underlines are AI findings.
 
 How a full fix works: the AI model proposes small fixes first (1–2 words at a time; anything that rewords is discarded), then the rules fix what is left, one fix per sentence until clean. On our 118-sentence benchmark (`python3 Tests/Benchmark/bench.py app`): Harper alone 43%, LanguageTool 64%, llama3.2 alone 85%, **combined 88%**, with 19/20 correct sentences left untouched.
 
@@ -73,7 +73,8 @@ Layout:
 
 | Path | What |
 |---|---|
-| `harper-ffi/` | Rust static library: C interface around `harper-core` (`lint`, `fix_all`, personal dictionary, rule toggles) |
+| `harper-ffi/` | Rust static library: C interface around `harper-core` and `lt-engine` |
+| `lt-engine/` | Rust engine running LanguageTool's English rules (LGPL-2.1): tokenizer, tagger, disambiguation, OpenNLP chunker port, pattern matcher. `tools/convert.py` regenerates `data/` from a LanguageTool install; `cargo run --release --example conformance` scores it on LanguageTool's 23k example sentences |
 | `Sources/CHarper` | C header for the Rust library |
 | `Sources/HarperKit` | Swift wrapper (`Harper`) |
 | `Sources/GrammarFixer` | The menu bar app |
@@ -95,4 +96,4 @@ Releases: pushing a tag `vX.Y.Z` builds the app on GitHub Actions and attaches `
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Includes Harper by Automattic (Apache-2.0).
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Includes Harper by Automattic (Apache-2.0). The `lt-engine` library and its data are LGPL-2.1-or-later (derived from LanguageTool's English rules and dictionaries); OpenNLP models are Apache-2.0. See `lt-engine/LICENSE-NOTE.md`.

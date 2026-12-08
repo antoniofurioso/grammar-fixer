@@ -343,6 +343,55 @@ pub unsafe extern "C" fn harper_string_free(s: *mut c_char) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// LanguageTool English rules (lt-engine, LGPL-2.1), shared and loaded once
+// ---------------------------------------------------------------------------
+
+static RULES: std::sync::OnceLock<lt_engine::Engine> = std::sync::OnceLock::new();
+
+fn rules() -> &'static lt_engine::Engine { RULES.get_or_init(|| lt_engine::Engine::new(false)) }
+
+#[derive(Serialize)]
+struct RuleOut {
+    start: usize,
+    end: usize,
+    message: String,
+    suggestions: Vec<String>,
+    rule: String,
+    category: String,
+}
+
+/// Loads the rule engine now (call once in the background at startup; ~0.3 s).
+#[unsafe(no_mangle)]
+pub extern "C" fn gf_rules_warmup() {
+    guard((), || { rules(); });
+}
+
+/// Checks `text` with the built-in LanguageTool English rules. Returns a JSON array of
+/// `{start, end, message, suggestions, rule, category}` with UTF-16 offsets, or NULL on error.
+///
+/// # Safety
+/// `text` must be a valid NUL-terminated UTF-8 string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_rules_check(text: *const c_char, picky: bool) -> *mut c_char {
+    let Some(text) = (unsafe { cstr(text) }) else { return std::ptr::null_mut() };
+    guard(std::ptr::null_mut(), || {
+        // byte offset → UTF-16 offset
+        let mut map = vec![0usize; text.len() + 1];
+        let mut u = 0;
+        for (b, c) in text.char_indices() {
+            for k in b..b + c.len_utf8() { map[k] = u; }
+            u += c.len_utf16();
+        }
+        map[text.len()] = u;
+        let out: Vec<RuleOut> = rules().check_opts(text, picky).into_iter().map(|m| RuleOut {
+            start: map[m.start], end: map[m.end], message: m.message, suggestions: m.suggestions,
+            rule: m.rule_id, category: m.category,
+        }).collect();
+        serde_json::to_string(&out).map(to_c).unwrap_or(std::ptr::null_mut())
+    })
+}
+
 /// harper-core version string (static, do not free).
 #[unsafe(no_mangle)]
 pub extern "C" fn harper_core_version() -> *const c_char {
