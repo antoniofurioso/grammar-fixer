@@ -115,6 +115,12 @@ enum Settings {
         set { d.set(newValue, forKey: "dictationServer") }
     }
 
+    /// Answer the Grammar Fixer browser extension (on the same local port).
+    static var browserExtension: Bool {
+        get { bool("browserExtension", default: true) }
+        set { d.set(newValue, forKey: "browserExtension") }
+    }
+
     static var dictationPort: UInt16 {
         get { UInt16(clamping: d.object(forKey: "dictationPort") == nil ? 11500 : d.integer(forKey: "dictationPort")) }
         set { d.set(Int(newValue), forKey: "dictationPort") }

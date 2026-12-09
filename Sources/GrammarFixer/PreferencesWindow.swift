@@ -2,7 +2,7 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-/// Preferences: General, Dictionary, Rules, AI Rewrite, Dictation.
+/// Preferences: General, Dictionary, Rules, AI Rewrite, Dictation, Browsers.
 @MainActor
 final class PreferencesWindow {
     private var window: NSWindow?
@@ -33,9 +33,10 @@ private struct PreferencesView: View {
             RulesTab().tabItem { Label("Rules", systemImage: "checklist") }
             RewriteTab().tabItem { Label("AI Rewrite", systemImage: "sparkles") }
             DictationTab(status: dictationStatus).tabItem { Label("Dictation", systemImage: "mic") }
+            BrowserTab().tabItem { Label("Browsers", systemImage: "globe") }
         }
         .padding(16)
-        .frame(width: 600, height: 560)
+        .frame(width: 700, height: 560)
     }
 }
 
@@ -379,5 +380,44 @@ private struct DictationTab: View {
 
     private func refreshSoon() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { statusText = status() }
+    }
+}
+
+// MARK: Browsers
+
+private struct BrowserTab: View {
+    @State private var on = Settings.browserExtension
+    @State private var statusText = BrowserExtension.status
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Work with the Grammar Fixer browser extension", isOn: $on)
+                    .onChange(of: on) { Settings.browserExtension = $0; Settings.notifyChanged() }
+                Text(statusText).font(.footnote).foregroundStyle(.secondary)
+                Text("In browsers the extension checks text inside the page itself, so fixes replace only the word: links, lists and paragraphs stay as they are. Your text is checked on this Mac (127.0.0.1:\(String(Settings.dictationPort))), never sent anywhere.")
+                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Section("Install") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("**Chrome, Edge, Brave, Arc:** open **chrome://extensions**, turn on **Developer mode**, click **Load unpacked** and pick the extension folder.")
+                    Text("**Firefox:** open **about:debugging#/runtime/this-firefox**, click **Load Temporary Add-on…** and pick **manifest.json** in the extension folder. (Firefox removes it when it quits until the extension is signed.)")
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("Show extension folder") {
+                        if let u = BrowserExtension.folder {
+                            NSWorkspace.shared.activateFileViewerSelecting([u.appendingPathComponent("manifest.json")])
+                        }
+                    }
+                    Button("Copy chrome://extensions") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString("chrome://extensions", forType: .string)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in statusText = BrowserExtension.status }
     }
 }

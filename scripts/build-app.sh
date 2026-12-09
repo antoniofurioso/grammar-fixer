@@ -23,6 +23,8 @@ sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" Resources/Info.plist >
 # SwiftPM resource bundles, if any dependency ever adds one
 for b in "$BIN"/*.bundle; do if [ -e "$b" ]; then cp -R "$b" "$APP/Contents/Resources/"; fi; done
 cp LICENSE NOTICE "$APP/Contents/Resources/"
+# Unpacked browser extension (Preferences → Browsers → Show extension folder)
+cp -R extension "$APP/Contents/Resources/BrowserExtension"
 
 if [ -z "${SIGN_IDENTITY:-}" ]; then
   SIGN_IDENTITY="-"

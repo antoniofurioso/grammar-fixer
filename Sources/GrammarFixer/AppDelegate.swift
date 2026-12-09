@@ -26,14 +26,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let engine = CheckEngine(harper: h)
             fixController = FixController(engine: engine)
             live = LiveChecker(engine: engine)
-            live?.onAddWord = { word in
+            let addWord: (String) -> Void = { word in
                 var w = Settings.personalWords
                 if !w.contains(where: { $0.caseInsensitiveCompare(word) == .orderedSame }) { w.append(word) }
                 Settings.personalWords = w
                 Settings.notifyChanged()
                 Toast.show("Added “\(word)” to your dictionary", symbol: "book.fill")
             }
+            live?.onAddWord = addWord
             dictation = DictationServer(engine: engine)
+            dictation?.onAddWord = addWord
             preferences.dictationStatus = { [weak self] in self?.dictation?.status ?? "Off" }
         }
         setUpMenu()
@@ -72,7 +74,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         updateMenuAndHotkeys()
         live?.setEnabled(Settings.liveUnderline && !Settings.isPaused)
-        dictation?.setEnabled(Settings.dictationServer, port: Settings.dictationPort)
+        dictation?.setEnabled(dictation: Settings.dictationServer, browserExtension: Settings.browserExtension,
+                              port: Settings.dictationPort)
     }
 
     // MARK: Menu

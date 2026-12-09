@@ -4,6 +4,7 @@ import Network
 /// Tiny OpenAI-compatible endpoint on 127.0.0.1 so dictation apps (FluidVoice, etc.) can send each
 /// transcript through Grammar Fixer: set the app's "OpenAI-compatible" provider to
 /// http://127.0.0.1:11500/v1 with model `grammar-fixer` (Harper) or `grammar-fixer-rewrite` (Harper + Ollama).
+/// Also answers the Grammar Fixer browser extension (/v1/browser/…, see BrowserExtension).
 /// Listens on loopback only: nothing is reachable from the network.
 @MainActor
 final class DictationServer {
@@ -15,6 +16,10 @@ final class DictationServer {
     private let engine: CheckEngine
     private(set) var status = "Off"
     private var port: UInt16 = 0
+    private var dictationOn = false
+    private var extensionOn = false
+    /// "Add to dictionary" from the browser extension.
+    var onAddWord: ((String) -> Void)?
 
     private static let maxBody = 256 * 1024
     private static let maxHeader = 16 * 1024
@@ -22,7 +27,14 @@ final class DictationServer {
 
     init(engine: CheckEngine) { self.engine = engine }
 
-    func setEnabled(_ on: Bool, port: UInt16) {
+    /// Runs while dictation or the browser extension is on; each only gets its own endpoints.
+    func setEnabled(dictation: Bool, browserExtension: Bool, port: UInt16) {
+        dictationOn = dictation
+        extensionOn = browserExtension
+        setListening(dictation || browserExtension, port: port)
+    }
+
+    private func setListening(_ on: Bool, port: UInt16) {
         if let c = config, c.on == on, c.port == port { return } // unchanged: keep the running listener
         config = (on, port)
         self.port = port
@@ -62,8 +74,8 @@ final class DictationServer {
             if case .cancelled = state { Task { @MainActor in self?.openConnections -= 1 } }
         }
         conn.start(queue: .main)
-        // Drop connections that don't finish a request quickly.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { conn.cancel() }
+        // Drop connections that never finish (long enough for an AI check from the browser extension).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 75) { conn.cancel() }
         receive(conn, buffer: Data())
     }
 
@@ -122,10 +134,19 @@ final class DictationServer {
     private func handle(_ r: Request) async -> Data {
         // Only this Mac's own apps: refuse web pages (DNS rebinding / cross-site requests).
         let okHosts = ["127.0.0.1:\(port)", "localhost:\(port)", "[::1]:\(port)"]
-        guard okHosts.contains(r.host.lowercased()), r.origin == nil || r.origin == "null" else {
+        guard okHosts.contains(r.host.lowercased()) else { return json(403, ["error": ["message": "Forbidden"]]) }
+        let path = r.path.split(separator: "?").first.map(String.init) ?? r.path
+        // Browser extension: only its own origin (moz-extension:// / chrome-extension://).
+        if path.hasPrefix("/v1/browser/") {
+            guard extensionOn, r.method == "POST", let family = BrowserExtension.family(origin: r.origin) else {
+                return json(403, ["error": ["message": "Forbidden"]])
+            }
+            BrowserExtension.seen(family)
+            return await browser(String(path.dropFirst("/v1/browser/".count)), r.body)
+        }
+        guard dictationOn, r.origin == nil || r.origin == "null" else {
             return json(403, ["error": ["message": "Forbidden"]])
         }
-        let path = r.path.split(separator: "?").first.map(String.init) ?? r.path
         switch (r.method, path) {
         case ("GET", "/v1/models"), ("GET", "/models"):
             return json(200, ["object": "list", "data": Self.models.map { ["id": $0, "object": "model", "owned_by": "grammar-fixer"] }])
@@ -166,6 +187,41 @@ final class DictationServer {
             "choices": [["index": 0, "finish_reason": "stop", "message": ["role": "assistant", "content": out]]],
             "usage": ["prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0],
         ])
+    }
+
+    // MARK: Browser extension
+
+    private func browser(_ op: String, _ body: Data) async -> Data {
+        let req = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+        switch op {
+        case "status":
+            return json(200, ["ok": true, "paused": Settings.isPaused, "underline": Settings.liveUnderline])
+        case "check":
+            guard let text = req["text"] as? String, (text as NSString).length <= 50_000 else {
+                return json(400, ["error": ["message": "Invalid request"]])
+            }
+            // Paused / underlines off in the app: the extension shows nothing either.
+            guard !Settings.isPaused, Settings.liveUnderline else { return json(200, ["issues": [Any](), "deep": false]) }
+            let ai = req["ai"] as? Bool == true && Settings.aiProofreadLive
+            let issues = await engine.check(text, .current(ai: ai)) ?? []
+            return json(200, [
+                "issues": issues.map { i -> [String: Any] in
+                    ["start": i.range.location, "length": i.range.length, "message": i.message,
+                     "suggestion": i.suggestion ?? NSNull(), "kind": i.kind, "source": i.source.rawValue]
+                },
+                // Worth a second, slower request with ai: true (same limit as the app's underlines).
+                "deep": !ai && Settings.aiProofreadLive && (text as NSString).length <= 1500,
+            ])
+        case "add-word":
+            guard let w = (req["word"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !w.isEmpty, w.count <= 64, !w.contains(where: \.isNewline) else {
+                return json(400, ["error": ["message": "Invalid word"]])
+            }
+            onAddWord?(w)
+            return json(200, ["ok": true])
+        default:
+            return json(404, ["error": ["message": "Not found"]])
+        }
     }
 
     /// Dictation apps may wrap the transcript in their own prompt; take the quoted/tagged part if any.

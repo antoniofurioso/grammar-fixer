@@ -47,6 +47,8 @@ Preferences: shortcuts, preview on/off, underlines on/off, open at login, person
 
 **Dictation (FluidVoice or any app with an "OpenAI-compatible" provider):** turn on Preferences → Dictation, then add a provider with base URL `http://127.0.0.1:11500/v1`, any API key, model `grammar-fixer` (or `grammar-fixer-rewrite` for grammar + AI rewrite). Transcripts come back corrected. The endpoint listens on this Mac only and refuses web pages.
 
+**Browser extension (Chrome, Edge, Brave, Arc, Firefox):** underlines and one-click fixes inside web pages (Teams, Gmail, Slack web…), changing only the word: links, lists and paragraphs stay intact. It checks through the app on this Mac (same local port; only the extension may use it, web pages are refused). Install from Preferences → Browsers → **Show extension folder**: Chrome-family `chrome://extensions` → Developer mode → **Load unpacked**; Firefox `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → `manifest.json` (removed when Firefox quits until the extension is signed). While it's active, the app's own underlines stay out of that browser. Source: [`extension/`](extension/).
+
 **Automation:** `open grammarfixer://fix`, `grammarfixer://rewrite`, `grammarfixer://restore` (always previewed).
 
 **AI rewrite setup:** `brew install ollama && brew services start ollama && ollama pull llama3.2`, then pick the model in Preferences → AI Rewrite.

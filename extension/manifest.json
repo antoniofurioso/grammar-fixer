@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Grammar Fixer",
+  "version": "0.1.0",
+  "description": "Underlines grammar and spelling mistakes in web pages. Text is checked on your Mac by the Grammar Fixer app, never sent online.",
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "Grammar Fixer",
+    "default_popup": "popup.html"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "grammar-fixer@antoniofurioso.github.io",
+      "strict_min_version": "121.0"
+    }
+  }
+}
