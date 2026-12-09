@@ -1,5 +1,18 @@
 import AppKit
 
+/// Opt-in debug log: defaults write io.github.antoniofurioso.grammarfixer debugLive -bool true
+/// → ~/Library/Logs/GrammarFixer-debug.log
+enum DebugLog {
+    static let on = UserDefaults.standard.bool(forKey: "debugLive")
+    static func write(_ s: @autoclosure () -> String) {
+        guard on else { return }
+        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/GrammarFixer-debug.log")
+        let line = "\(Date()) \(s())\n"
+        if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+        else { try? line.write(to: url, atomically: false, encoding: .utf8) }
+    }
+}
+
 /// Squiggly underlines under mistakes while you type, in apps that report text positions through
 /// the Accessibility API (Mac apps, Safari). Hover an underline to see the suggestion; click it to apply.
 @MainActor
@@ -60,6 +73,11 @@ final class LiveChecker {
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier
         else { if !popover.isMouseInside { clear() }; return }
 
+        // The browser extension underlines inside web pages itself: don't draw a second set.
+        if BrowserExtension.covers(app.bundleIdentifier) {
+            if element != nil, !popover.isMouseInside { clear() }
+            return
+        }
         BrowserAccessibility.enableIfNeeded(app)
         let appEl = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(appEl, 0.25)
@@ -81,6 +99,27 @@ final class LiveChecker {
 
         if element == nil || !CFEqual(element!, el) {
             element = el; pid = app.processIdentifier; lints = []; lintedValue = nil
+            if Self.debug {
+                var names: CFArray?; AXUIElementCopyParameterizedAttributeNames(el, &names)
+                var attrs: CFArray?; AXUIElementCopyAttributeNames(el, &attrs)
+                log("element params=\(names as? [String] ?? []) attrs=\(attrs as? [String] ?? [])")
+                var cf = CFRange(location: 0, length: 1); let pr = AXValueCreate(.cfRange, &cf)!
+                var out: CFTypeRef?
+                let e1 = AXUIElementCopyParameterizedAttributeValue(el, "AXBoundsForRange" as CFString, pr, &out)
+                log("probe boundsForRange err=\(e1.rawValue) out=\(String(describing: out))")
+                var m: CFTypeRef?; let e2 = AXUIElementCopyAttributeValue(el, "AXStartTextMarker" as CFString, &m)
+                log("probe startMarker err=\(e2.rawValue) type=\(m.map { CFGetTypeID($0) } ?? 0)")
+                if let m {
+                    var n: CFTypeRef?
+                    let e3 = AXUIElementCopyParameterizedAttributeValue(el, "AXNextTextMarkerForTextMarker" as CFString, m, &n)
+                    var rg: CFTypeRef?
+                    let e4 = n.map { AXUIElementCopyParameterizedAttributeValue(el, "AXTextMarkerRangeForUnorderedTextMarkers" as CFString, [m, $0] as CFArray, &rg) }
+                    var b: CFTypeRef?; var s: CFTypeRef?
+                    let e5 = rg.map { AXUIElementCopyParameterizedAttributeValue(el, "AXBoundsForTextMarkerRange" as CFString, $0, &b) }
+                    _ = rg.map { AXUIElementCopyParameterizedAttributeValue(el, "AXStringForTextMarkerRange" as CFString, $0, &s) }
+                    log("probe next=\(e3.rawValue) range=\(String(describing: e4?.rawValue)) bounds=\(String(describing: e5?.rawValue)) b=\(String(describing: b)) s=\(String(describing: s))")
+                }
+            }
         }
         if v != value { value = v; lastChange = Date(); lints = []; popover.hide() }
 
@@ -116,14 +155,8 @@ final class LiveChecker {
 
     private var rects: [(NSRect, Issue)] = []
 
-    private static let debug = UserDefaults.standard.bool(forKey: "debugLive")
-    private func log(_ s: @autoclosure () -> String) {
-        guard Self.debug else { return }
-        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/GrammarFixer-debug.log")
-        let line = "\(Date()) \(s())\n"
-        if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
-        else { try? line.write(to: url, atomically: false, encoding: .utf8) }
-    }
+    private static var debug: Bool { DebugLog.on }
+    private func log(_ s: @autoclosure () -> String) { DebugLog.write(s()) }
 
     private var drawnKey: String?
 

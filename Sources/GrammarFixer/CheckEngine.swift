@@ -41,6 +41,9 @@ final class CheckEngine: @unchecked Sendable {
 
     /// nil only if Harper itself failed.
     func check(_ text: String, _ o: Options) async -> [Issue]? {
+        // Web text boxes (Firefox) report line breaks as "•" glued to the words: lint them as
+        // line breaks (same length) so no fix swallows one.
+        let text = text.replacingOccurrences(of: "\u{2022}", with: "\n")
         guard let lints = await Task.detached(priority: .userInitiated, operation: { [harper] in harper.lint(text) }).value
         else { return nil }
         let len = (text as NSString).length

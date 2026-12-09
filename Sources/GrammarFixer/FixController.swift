@@ -34,7 +34,9 @@ final class FixController {
             try? await Task.sleep(nanoseconds: 300_000_000) // let the browser build its accessibility tree
         }
 
-        switch AXText.readFocused() {
+        let read = AXText.readFocused()
+        if case .failure(let e) = read { DebugLog.write("fix readFocused failed: \(e) → clipboard") }
+        switch read {
         case .failure(.secureField):
             Toast.show("Password fields are never touched", symbol: "lock.fill")
         case .failure:
@@ -153,6 +155,7 @@ final class FixController {
 
         // Keep formatting (bold, links, headings…) when the app copied rich text.
         var rtf: Data?, html: String?, skipped = 0
+        DebugLog.write("fix B plain=\(c.plain.debugDescription) rtf=\(c.rtf != nil) html=\(c.html.map { String($0.prefix(600)) } ?? "nil")")
         switch RichText.apply(edits, copied: c) {
         case nil: break // plain text field
         case .success(let r): rtf = r.rtf; html = r.html; skipped = r.skipped
