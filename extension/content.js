@@ -536,14 +536,27 @@
   function applyIssue(i, word) {
     if (!field || !issues.includes(i)) return;
     const f = field, m = readModel(f);
-    const start = i.start, end = i.start + i.length, repl = i.suggestion;
     // Only the exact text the card was shown for.
-    if (m.text !== text || m.text.slice(start, end) !== word) { scheduleCheck(0); return; }
+    if (m.text !== text || m.text.slice(i.start, i.start + i.length) !== word) { scheduleCheck(0); return; }
+    const { start, end, repl } = smallestEdit(i.start, word, i.suggestion);
     const expected = m.text.slice(0, start) + repl + m.text.slice(end);
     if (f.kind === "input") applyInput(f.el, start, end, repl, expected);
     else applyRich(f, m, start, end, repl, expected);
     // Re-check right away; the input event the page fires also shifts the remaining underlines.
     onEdited();
+  }
+
+  /** Only the letters that differ (recieve → receive: "ie" → "ei"), so bold, links and spans around
+   *  the word are never emptied. Always at least one letter to replace. */
+  function smallestEdit(start, word, repl) {
+    let a = 0, b = 0;
+    if (repl && !/[\ud800-\udfff]/.test(word + repl)) {
+      const max = Math.min(word.length, repl.length);
+      while (a < max && word[a] === repl[a]) a++;
+      while (b < max - a && word[word.length - 1 - b] === repl[repl.length - 1 - b]) b++;
+      if (a + b === word.length) { if (b) b--; else a--; }
+    }
+    return { start: start + a, end: start + word.length - b, repl: repl.slice(a, repl.length - b) };
   }
 
   function applyInput(el, start, end, repl, expected) {
@@ -592,7 +605,17 @@
         f.el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
         after = readModel(f);
       }
-      if (caretOff != null && after.text === expected) {
+      // Firefox drops the space after a bold/linked word that was replaced entirely: put it back.
+      const at = start + repl.length, plain = (t) => t.replace(/\u00a0/g, " ");
+      if (plain(expected)[at] === " " && plain(after.text) === plain(expected.slice(0, at) + expected.slice(at + 1))) {
+        const gap = domRange(after, at, at);
+        if (gap) {
+          sel.removeAllRanges(); sel.addRange(gap);
+          doc.execCommand("insertText", false, " ");
+          after = readModel(f);
+        }
+      }
+      if (caretOff != null && plain(after.text) === plain(expected)) {
         const p = caretOff >= end ? caretOff + repl.length - (end - start) : caretOff <= start ? caretOff : start + repl.length;
         const c = domRange(after, p, p);
         if (c) { sel.removeAllRanges(); sel.addRange(c); }
