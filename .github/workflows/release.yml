@@ -19,6 +19,20 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
       - run: rustup update stable && rustup default stable
+      - name: Import signing certificate
+        env:
+          SIGNING_P12: ${{ secrets.SIGNING_P12 }}
+          SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_P12" ]; then echo "::warning::No SIGNING_P12 secret: ad-hoc signature, updates need a click and a new Accessibility grant"; exit 0; fi
+          # Accept a key exported by any openssl: rewrite it in the format macOS can import.
+          SSL="$(brew --prefix openssl@3)/bin/openssl"
+          umask 077; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+          printf %s "$SIGNING_P12" | base64 --decode > "$T/in.p12" || { echo "::error::SIGNING_P12 is damaged: save it again"; exit 1; }
+          "$SSL" pkcs12 -legacy -in "$T/in.p12" -passin env:SIGNING_P12_PASSWORD -nodes -out "$T/id.pem" ||
+            { echo "::error::SIGNING_P12_PASSWORD doesn't open SIGNING_P12: save both again"; exit 1; }
+          "$SSL" pkcs12 -export -legacy -in "$T/id.pem" -name "GrammarFixer Local Signing" -out "$T/out.p12" -passout env:SIGNING_P12_PASSWORD
+          SIGNING_P12="$(base64 < "$T/out.p12" | tr -d '\n')" ./scripts/import-signing-cert.sh
       # Filled by CI on main; releases only read it.
       - uses: actions/cache/restore@v4
         with:
@@ -29,13 +43,6 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-
       - name: Test
         run: ./scripts/test.sh
-      - name: Import signing certificate
-        env:
-          SIGNING_P12: ${{ secrets.SIGNING_P12 }}
-          SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
-        run: |
-          if [ -z "$SIGNING_P12" ]; then echo "::warning::No SIGNING_P12 secret: ad-hoc signature, updates need a click and a new Accessibility grant"; exit 0; fi
-          ./scripts/import-signing-cert.sh
       - name: Sign the extension for Firefox
         env:
           WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
