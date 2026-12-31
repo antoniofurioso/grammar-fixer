@@ -2,34 +2,32 @@ const api = globalThis.browser ?? globalThis.chrome;
 const $ = (id) => document.getElementById(id);
 const ALL = { origins: ["<all_urls>"] };
 
+function setStatus(cls, title, detail) {
+  $("status").className = `status ${cls}`;
+  $("statusTitle").textContent = title;
+  $("statusDetail").textContent = detail;
+}
+
 async function refreshStatus() {
-  const s = $("status");
-  try {
-    const r = await api.runtime.sendMessage({ op: "status" });
-    if (r?.ok) {
-      s.className = "status ok";
-      s.textContent = r.data.paused ? "Connected — Grammar Fixer is paused" :
-        r.data.underline ? "Connected to Grammar Fixer ✓" : "Connected — underlines are off in the app";
-    } else if (r?.error === "off") {
-      s.className = "status bad";
-      s.textContent = "Browser support is off: Grammar Fixer → Preferences → Browsers.";
-    } else {
-      s.className = "status bad";
-      s.textContent = "Can't reach the Grammar Fixer app. Is it running?";
-    }
-  } catch {
-    s.className = "status bad";
-    s.textContent = "Can't reach the Grammar Fixer app. Is it running?";
-  }
+  let r = null;
+  try { r = await api.runtime.sendMessage({ op: "status" }); } catch {}
+  if (r?.ok && r.data.paused) setStatus("warn", "Paused", "Resume it from the Grammar Fixer menu bar icon.");
+  else if (r?.ok && !r.data.underline) setStatus("warn", "Underlines are off", "Turn on “Underline while typing” in the app's menu.");
+  else if (r?.ok) setStatus("ok", "Connected", "Click an underlined word to see the fix.");
+  else if (r?.error === "off") setStatus("bad", "Browser support is off", "Turn it on in Grammar Fixer → Preferences → Browsers.");
+  else setStatus("bad", "Can't reach the app", "Open Grammar Fixer on this Mac, then try again.");
 }
 
 async function init() {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   let host = "";
-  try { host = new URL(tab?.url ?? "").hostname; } catch {}
-  $("host").textContent = host || "this site";
+  try {
+    const u = new URL(tab?.url ?? "");
+    if (/^https?:$/.test(u.protocol)) host = u.hostname; // not the browser's own pages
+  } catch {}
+  $("host").textContent = host || "Not available on this page";
   const { disabledHosts = [], port } = await api.storage.local.get(["disabledHosts", "port"]);
-  $("site").checked = !disabledHosts.includes(host);
+  $("site").checked = !!host && !disabledHosts.includes(host);
   $("site").disabled = !host;
   $("site").addEventListener("change", async () => {
     const { disabledHosts: list = [] } = await api.storage.local.get("disabledHosts");

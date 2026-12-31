@@ -63,7 +63,7 @@ private struct GeneralTab: View {
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Toggle("Underline mistakes while typing", isOn: $live)
                     .onChange(of: live) { Settings.liveUnderline = $0; Settings.notifyChanged() }
-                Text("Works in Mac apps and Safari. Hover an underline to see the fix; click to apply.")
+                Text("Works in Mac apps and Safari. Click an underlined word to see the fix.")
                     .font(.footnote).foregroundStyle(.secondary)
                 Toggle("Open at login", isOn: $login)
                     .onChange(of: login) { on in
@@ -395,6 +395,8 @@ private struct BrowserTab: View {
                 Toggle("Work with the Grammar Fixer browser extension", isOn: $on)
                     .onChange(of: on) { Settings.browserExtension = $0; Settings.notifyChanged() }
                 Text(statusText).font(.footnote).foregroundStyle(.secondary)
+                Text("Once the extension is seen in a browser, the app stops reading that browser while you type. If you remove the extension, turn this off to get the app's own underlines back.")
+                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text("In browsers the extension checks text inside the page itself, so fixes replace only the word: links, lists and paragraphs stay as they are. Your text is checked on this Mac (127.0.0.1:\(String(Settings.dictationPort))), never sent anywhere.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

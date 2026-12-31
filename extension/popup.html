@@ -1,33 +1,65 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
+  <title>Grammar Fixer</title>
   <style>
-    body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; padding: 14px; width: 280px; color: #1d1d1f; }
-    h1 { font-size: 15px; margin: 0 0 10px; }
-    .status { padding: 8px 10px; border-radius: 8px; background: #f2f2f5; margin-bottom: 12px; }
-    .ok { background: #e6f6ea; } .bad { background: #fdecec; }
-    label { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
-    input[type=number] { width: 80px; }
-    button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
-    .hint { color: #777; font-size: 12px; margin-top: 10px; }
-    [hidden] { display: none; }
+    :root { color-scheme: light dark; --bg: #fff; --fg: #1d1d1f; --soft: #5c5c63; --panel: #f4f4f6; --line: rgba(0,0,0,.1);
+      --accent: #0a5fe6; --off: #8a8a91; --ok: #1f9d4d; --warn: #c77700; --bad: #d93a3f; }
     @media (prefers-color-scheme: dark) {
-      body { background: #222; color: #eee; } .status { background: #333; } .ok { background: #1f3b27; } .bad { background: #4a2323; }
-      button { background: #333; color: #eee; border-color: #555; } .hint { color: #999; }
+      :root { --bg: #242427; --fg: #f2f2f2; --soft: #b4b4bb; --panel: #313135; --line: rgba(255,255,255,.14); }
     }
+    * { box-sizing: border-box; }
+    body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; padding: 16px; width: 300px;
+      background: var(--bg); color: var(--fg); }
+    header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+    h1 { font-size: 15px; margin: 0; }
+    p { margin: 0; }
+    .soft { color: var(--soft); font-size: 12px; }
+    .status { display: flex; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--panel); }
+    .status::before { content: ""; flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--off); }
+    .ok::before { background: var(--ok); } .warn::before { background: var(--warn); } .bad::before { background: var(--bad); }
+    .status b { display: block; }
+    #grant { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+    button { font: inherit; font-weight: 600; width: 100%; margin-top: 8px; padding: 7px 12px; border: 0; border-radius: 7px;
+      background: var(--accent); color: #fff; cursor: pointer; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; cursor: pointer; }
+    .row > span { min-width: 0; }
+    #host { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .switch { appearance: none; flex: none; position: relative; width: 36px; height: 22px; margin: 0; border-radius: 11px;
+      background: var(--off); cursor: pointer; transition: background .15s; }
+    .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
+      background: #fff; transition: left .15s; }
+    .switch:checked { background: var(--accent); } .switch:checked::after { left: 16px; }
+    .switch:disabled { opacity: .4; cursor: default; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    details { border-top: 1px solid var(--line); padding-top: 10px; }
+    summary { color: var(--soft); font-size: 12px; cursor: pointer; }
+    details label { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+    input[type=number] { font: inherit; width: 90px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 7px;
+      background: var(--panel); color: inherit; }
+    footer { margin-top: 12px; }
+    [hidden] { display: none; }
   </style>
 </head>
 <body>
-  <h1>Grammar Fixer</h1>
-  <div id="status" class="status">Checking…</div>
+  <header><img src="icons/48.png" width="24" height="24" alt=""><h1>Grammar Fixer</h1></header>
+  <div id="status" class="status" role="status">
+    <div><b id="statusTitle">Checking…</b><span id="statusDetail" class="soft"></span></div>
+  </div>
   <div id="grant" hidden>
-    <p>Allow the extension to check text boxes on web pages:</p>
+    <p>Allow the extension to check text boxes on web pages.</p>
     <button id="grantBtn">Allow on all sites</button>
   </div>
-  <label><input type="checkbox" id="site"> Check text on <b id="host">this site</b></label>
-  <label>App port <input type="number" id="port" min="1025" max="65535" placeholder="11500"></label>
-  <p class="hint">Text is checked by the Grammar Fixer app on this Mac. Nothing is sent online.</p>
+  <label class="row">
+    <span>Check this site<span id="host" class="soft"></span></span>
+    <input type="checkbox" id="site" class="switch" role="switch">
+  </label>
+  <details>
+    <summary>Advanced</summary>
+    <label>App port <input type="number" id="port" min="1025" max="65535" placeholder="11500"></label>
+  </details>
+  <footer class="soft">Your text is checked on this Mac and never sent online.</footer>
   <script src="popup.js"></script>
 </body>
 </html>

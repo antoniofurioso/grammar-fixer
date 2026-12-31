@@ -20,17 +20,16 @@
   function loadSettings() {
     api.storage.local.get("disabledHosts").then(({ disabledHosts }) => {
       siteDisabled = (disabledHosts ?? []).includes(location.hostname);
-      if (siteDisabled) setField(null);
+      setField(siteDisabled ? null : editableRoot(deepActive()));
     }).catch(() => {});
   }
   loadSettings();
   api.storage.onChanged.addListener(loadSettings);
 
-  function send(op, body) {
-    return api.runtime.sendMessage({ op, body }).then((r) => {
-      if (!r?.ok) throw new Error(r?.error ?? "no answer");
-      return r.data;
-    });
+  async function send(op, body) {
+    const r = await api.runtime.sendMessage({ op, body });
+    if (!r?.ok) throw new Error(r?.error ?? "no answer");
+    return r.data;
   }
 
   // ---------- Which boxes ----------
@@ -130,7 +129,7 @@
     issues = []; text = ""; seq++;
     clearTimeout(checkTimer);
     clearInterval(pingTimer);
-    hideCard(true);
+    hideCard();
     draw();
     if (field) {
       scheduleCheck(50);
@@ -159,7 +158,7 @@
   }
 
   function onEdited() {
-    hideCard(true); // its issue's position is about to change
+    hideCard(); // its issue's position is about to change
     const now = readModel(field).text;
     issues = shiftIssues(issues, text, now);
     text = now;
@@ -206,6 +205,13 @@
     if (now.text !== m.text) { scheduleCheck(CHECK_DELAY); return; }
     text = m.text;
     issues = clean(data.issues ?? [], m);
+    // The open card stays only if its mistake is still there.
+    if (cardIssue) {
+      const c = cardIssue;
+      cardIssue = issues.find((i) => i.start === c.start && i.length === c.length
+        && i.suggestion === c.suggestion && i.message === c.message) ?? null;
+      if (!cardIssue) hideCard();
+    }
     draw();
     if (data.deep && !ai) check(true);
   }
@@ -238,24 +244,41 @@
     host.style.cssText = "all: initial; position: fixed; inset: 0; pointer-events: none; z-index: 2147483646;";
     const root = host.attachShadow({ mode: "closed" });
     root.innerHTML = `<style>
+      :host { --bg: #fff; --fg: #1d1d1f; --soft: #5c5c63; --line: rgba(0,0,0,.1); --hover: rgba(0,0,0,.06);
+        --accent: #0a5fe6; --accent-hover: #084fc2; }
       .u { position: fixed; height: 3px; pointer-events: none; background-repeat: repeat-x; background-size: 6px 3px; }
-      .card { position: fixed; pointer-events: auto; max-width: 340px; min-width: 200px; box-sizing: border-box;
-        font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1d1d1f;
-        background: #fff; border: 1px solid rgba(0,0,0,.12); border-radius: 10px; padding: 10px 12px;
-        box-shadow: 0 8px 28px rgba(0,0,0,.18); }
-      .msg { margin: 0 0 8px; color: #444; }
-      .row { display: flex; flex-wrap: wrap; gap: 6px; }
-      button { font: inherit; border: 0; border-radius: 6px; padding: 4px 10px; cursor: pointer; background: #f0f0f3; color: #1d1d1f; }
-      button.fix { background: #0a66ff; color: #fff; font-weight: 600; }
-      button:hover { filter: brightness(.95); }
-      .src { margin-top: 8px; font-size: 11px; color: #999; }
+      .on { position: fixed; pointer-events: none; border-radius: 3px; opacity: .16; }
+      .card { position: fixed; pointer-events: auto; width: 300px; max-width: calc(100vw - 16px); box-sizing: border-box;
+        max-height: calc(100vh - 16px); overflow: auto; text-align: left; direction: ltr;
+        font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--fg);
+        background: var(--bg); border: 1px solid var(--line); border-radius: 12px;
+        box-shadow: 0 2px 6px rgba(0,0,0,.08), 0 12px 32px rgba(0,0,0,.18); }
+      .head { display: flex; align-items: center; gap: 8px; padding: 10px 8px 0 14px; font-size: 12px; font-weight: 600; color: var(--soft); }
+      .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+      .head span:nth-child(2) { flex: 1; }
+      .body { padding: 4px 14px 14px; }
+      .msg { margin: 0 0 10px; overflow-wrap: anywhere; }
+      .note { margin: 0; color: var(--soft); overflow-wrap: anywhere; }
+      .foot { display: flex; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--line); }
+      button { font: inherit; border: 0; border-radius: 7px; padding: 5px 8px; cursor: pointer; background: none; color: var(--soft); }
+      button:hover { background: var(--hover); color: var(--fg); }
+      button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+      button.fix { display: block; width: 100%; padding: 8px 12px; font-size: 14px; font-weight: 600; text-align: center;
+        background: var(--accent); color: #fff; overflow-wrap: anywhere; }
+      button.fix:hover { background: var(--accent-hover); color: #fff; }
+      button.x { width: 26px; height: 26px; padding: 0; font-size: 17px; line-height: 1; }
       @media (prefers-color-scheme: dark) {
-        .card { background: #2a2a2e; color: #f2f2f2; border-color: rgba(255,255,255,.12); }
-        .msg { color: #ccc; } button { background: #3a3a40; color: #f2f2f2; } .src { color: #888; }
+        :host { --bg: #2a2a2e; --fg: #f2f2f2; --soft: #b4b4bb; --line: rgba(255,255,255,.14); --hover: rgba(255,255,255,.1); }
       }
     </style><div class="lines"></div>`;
     layer = root.querySelector(".lines");
     host.__root = root;
+    // Clicks on the card are not clicks on the page (some dialogs close on any click outside them),
+    // and must not take focus out of the text box.
+    host.addEventListener("mousedown", (e) => e.preventDefault());
+    for (const t of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick"]) {
+      host.addEventListener(t, (e) => e.stopPropagation());
+    }
     document.documentElement.appendChild(host);
   }
 
@@ -266,6 +289,9 @@
     if (kind === "AI") return COLORS.purple;
     return COLORS.orange;
   }
+  const KIND_NAMES = { Typo: "Spelling", BoundaryError: "Split or joined words", WordChoice: "Word choice",
+    WordOrder: "Word order", Repetition: "Repeated word", Enhancement: "Improvement", AI: "AI suggestion",
+    Miscellaneous: "Possible mistake" };
   const wave = (c) => `url("data:image/svg+xml,${encodeURIComponent(
     `<svg xmlns='http://www.w3.org/2000/svg' width='6' height='3'><path d='M0 2.2 Q1.5 0.2 3 1.5 T6 0.8' fill='none' stroke='${c}' stroke-width='1.1'/></svg>`)}")`;
 
@@ -281,31 +307,63 @@
   function drawNow() {
     hits = [];
     if (!field || !issues.length || !field.el.isConnected) {
+      hideCard();
       if (layer) layer.replaceChildren();
       return;
     }
     ensureLayer();
-    const box = field.el.getBoundingClientRect();
-    const clip = { left: Math.max(box.left, 0), top: Math.max(box.top, 0),
-      right: Math.min(box.right, innerWidth), bottom: Math.min(box.bottom, innerHeight) };
+    const clip = visibleBox(field.el);
     const all = field.kind === "input" ? inputRects(field.el, issues) : richRects(issues);
     const frag = document.createDocumentFragment();
     issues.forEach((issue, n) => {
-      const rects = (all[n] ?? []).filter((r) => r.width > 0 && r.bottom > clip.top && r.top < clip.bottom
+      // Only words whose underline is in the visible part of the box.
+      const rects = (all[n] ?? []).filter((r) => r.width > 0 && r.bottom > clip.top && r.bottom <= clip.bottom + 2
         && r.right > clip.left && r.left < clip.right);
       if (!rects.length) return;
       hits.push({ rects, issue });
       for (const r of rects) {
-        const d = document.createElement("div");
-        d.className = "u";
-        d.style.left = `${r.left}px`;
-        d.style.top = `${r.bottom - 1}px`;
-        d.style.width = `${Math.max(r.width, 4)}px`;
-        d.style.backgroundImage = wave(colorFor(issue.kind));
-        frag.appendChild(d);
+        const left = Math.max(r.left, clip.left), width = Math.max(Math.min(r.right, clip.right) - left, 4);
+        const add = (cls, top) => {
+          const d = document.createElement("div");
+          d.className = cls;
+          d.style.left = `${left}px`;
+          d.style.top = `${top}px`;
+          d.style.width = `${width}px`;
+          frag.appendChild(d);
+          return d;
+        };
+        if (issue === cardIssue) { // the word the card is about
+          const d = add("on", r.top);
+          d.style.height = `${r.height}px`;
+          d.style.background = colorFor(issue.kind);
+        }
+        add("u", r.bottom - 1).style.backgroundImage = wave(colorFor(issue.kind));
       }
     });
     layer.replaceChildren(frag);
+    // The card follows its word when the page scrolls, and goes away with it.
+    if (card) {
+      const hit = hits.find((h) => h.issue === cardIssue);
+      if (hit) placeCard(hit.rects); else hideCard();
+    }
+  }
+
+  /** The part of the box on screen: inside the window and every scrolling container around it. */
+  function visibleBox(el) {
+    const c = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+    const cut = (r) => {
+      c.left = Math.max(c.left, r.left); c.top = Math.max(c.top, r.top);
+      c.right = Math.min(c.right, r.right); c.bottom = Math.min(c.bottom, r.bottom);
+    };
+    cut(el.getBoundingClientRect());
+    for (let n = el; n && n !== document.body && n !== document.documentElement;) {
+      if (getComputedStyle(n).position === "fixed") break; // not clipped by what's around it
+      n = n.assignedSlot ?? n.parentElement ?? n.getRootNode().host;
+      if (!n || n === document.body || n === document.documentElement) break;
+      const o = getComputedStyle(n);
+      if (/auto|scroll|hidden|clip/.test(o.overflowX + o.overflowY)) cut(n.getBoundingClientRect());
+    }
+    return c;
   }
 
   function richRects(list) {
@@ -358,76 +416,107 @@
   // Layout can move without events (editor grows, sidebar opens): refresh while there's something drawn.
   setInterval(() => { if (field && issues.length) draw(); }, 500);
 
-  // ---------- Hover card ----------
+  // ---------- Card (opens on a click on an underlined word) ----------
 
-  let cardIssue = null, hideTimer = 0, overCard = false;
+  let cardIssue = null, downAt = null;
 
-  addEventListener("mousemove", (e) => {
-    if (!hits.length || overCard) return;
-    const hit = hits.find((h) => h.rects.some((r) => e.clientX >= r.left - 1 && e.clientX <= r.right + 1
-      && e.clientY >= r.top - 2 && e.clientY <= r.bottom + 4));
-    if (hit) { clearTimeout(hideTimer); if (hit.issue !== cardIssue) showCard(hit); }
-    else if (card) { clearTimeout(hideTimer); hideTimer = setTimeout(() => hideCard(), 300); }
-  }, { passive: true });
+  const hitAt = (x, y) => hits.find((h) => h.rects.some((r) => x >= r.left - 1 && x <= r.right + 1
+    && y >= r.top - 2 && y <= r.bottom + 4));
+
+  addEventListener("mousedown", (e) => {
+    if (e.target === host) return;
+    downAt = [e.clientX, e.clientY];
+    hideCard(); // a click anywhere else closes it
+  }, true);
+
+  addEventListener("click", (e) => {
+    if (!field || e.target === host || e.button !== 0 || !e.composedPath().includes(field.el)) return;
+    // Dragging to select text isn't a click on the word.
+    if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
+    const { clientX: x, clientY: y } = e;
+    drawNow(); // positions as of now
+    const hit = hitAt(x, y);
+    if (hit) showCard(hit);
+  }, true);
+
+  addEventListener("keydown", (e) => {
+    if (!card || e.key !== "Escape") return;
+    e.preventDefault(); // only close the card, not the page's dialog as well
+    e.stopImmediatePropagation();
+    hideCard();
+  }, true);
 
   function showCard(hit) {
-    hideCard(true);
+    hideCard();
     ensureLayer();
     const i = hit.issue, word = text.slice(i.start, i.start + i.length);
     cardIssue = i;
-    card = document.createElement("div");
-    card.className = "card";
-    const msg = document.createElement("p");
-    msg.className = "msg";
-    msg.textContent = i.message || "Possible mistake";
-    const row = document.createElement("div");
-    row.className = "row";
-    const button = (label, cls, fn) => {
-      const b = document.createElement("button");
-      b.textContent = label;
-      if (cls) b.className = cls;
-      b.addEventListener("mousedown", (e) => e.preventDefault()); // keep focus in the text box
-      b.addEventListener("click", (e) => { e.preventDefault(); fn(); });
-      row.append(b);
+    const el = (tag, cls, txt) => {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (txt != null) n.textContent = txt;
+      return n;
     };
+    const button = (label, cls, fn) => {
+      const b = el("button", cls, label);
+      b.type = "button";
+      // The issue as it is now: a re-check may have replaced the object since the card opened.
+      b.addEventListener("click", () => { const now = cardIssue; hideCard(); if (now) fn(now); });
+      return b;
+    };
+    const kind = KIND_NAMES[i.kind] ?? i.kind;
+    card = el("div", "card");
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-label", `${kind}: ${word}`);
+
+    const head = el("div", "head"), dot = el("span", "dot");
+    dot.style.background = colorFor(i.kind);
+    const close = button("×", "x", () => {});
+    close.setAttribute("aria-label", "Close");
+    head.append(dot, el("span", "", kind), close);
+
+    const body = el("div", "body");
+    body.append(el("p", "msg", i.message || "Possible mistake"));
     if (typeof i.suggestion === "string") {
       if (field.kind === "rich" && splitsFormatting(i)) {
         // e.g. he<b>llo</b>: replacing it would merge the formatting; leave it to the user.
-        const note = document.createElement("span");
-        note.className = "src";
-        note.textContent = `Suggestion: ${i.suggestion || "remove it"}`;
-        row.append(note);
+        body.append(el("p", "note", `Suggestion: ${i.suggestion || "remove it"}`));
       } else {
-        button(i.suggestion === "" ? `Remove “${word}”` : i.suggestion, "fix", () => { hideCard(true); applyIssue(i, word); });
+        const label = i.suggestion === "" ? `Remove “${word}”` : i.suggestion.trim() ? i.suggestion : "Replace with a space";
+        body.append(button(label, "fix", (now) => applyIssue(now, word)));
       }
+    } else {
+      body.append(el("p", "note", "No suggestion for this one."));
     }
+
+    const foot = el("div", "foot");
+    foot.append(button("Ignore", "", (now) => {
+      const key = ignoreKey(now, text);
+      ignored.add(key);
+      issues = issues.filter((x) => ignoreKey(x, text) !== key);
+      draw();
+    }));
     if (i.kind === "Spelling" || i.kind === "Typo") {
-      button("Add to dictionary", "", () => {
-        hideCard(true);
+      foot.append(button("Add to dictionary", "", () => {
         send("add-word", { word }).then(() => scheduleCheck(300)).catch(() => {});
         issues = issues.filter((x) => text.slice(x.start, x.start + x.length) !== word);
         draw();
-      });
+      }));
     }
-    button("Ignore", "", () => {
-      ignored.add(ignoreKey(i, text));
-      issues = issues.filter((x) => ignoreKey(x, text) !== ignoreKey(i, text));
-      hideCard(true);
-      draw();
-    });
-    const src = document.createElement("div");
-    src.className = "src";
-    src.textContent = `Grammar Fixer · ${i.source}`;
-    card.append(msg, row, src);
-    card.addEventListener("mouseenter", () => { overCard = true; clearTimeout(hideTimer); });
-    card.addEventListener("mouseleave", () => { overCard = false; hideTimer = setTimeout(() => hideCard(), 300); });
+    card.append(head, body, foot);
     host.__root.append(card);
-    // Below the word, kept on screen.
-    const r = hit.rects[0], cw = card.offsetWidth, ch = card.offsetHeight;
-    let top = r.bottom + 6;
-    if (top + ch > innerHeight - 4) top = Math.max(4, r.top - ch - 6);
-    card.style.left = `${Math.min(Math.max(4, r.left), innerWidth - cw - 4)}px`;
-    card.style.top = `${top}px`;
+    placeCard(hit.rects);
+    draw(); // highlight the word
+  }
+
+  /** Below the word (above when there's no room), kept on screen. */
+  function placeCard(rects) {
+    const first = rects[0], last = rects[rects.length - 1];
+    const cw = card.offsetWidth, ch = card.offsetHeight;
+    let top = last.bottom + 8;
+    if (top + ch > innerHeight - 8) top = first.top - ch - 8;
+    card.style.left = `${Math.max(8, Math.min(last.left, innerWidth - cw - 8))}px`;
+    card.style.top = `${Math.max(8, Math.min(top, innerHeight - ch - 8))}px`;
   }
 
   function splitsFormatting(i) {
@@ -435,11 +524,11 @@
     return !r || (r.startContainer !== r.endContainer && r.startContainer.parentNode !== r.endContainer.parentNode);
   }
 
-  function hideCard(now) {
-    clearTimeout(hideTimer);
-    if (!now && overCard) return;
-    card?.remove();
-    card = null; cardIssue = null; overCard = false;
+  function hideCard() {
+    if (!card) return;
+    card.remove();
+    card = null; cardIssue = null;
+    draw(); // drop the highlight
   }
 
   // ---------- Applying a fix ----------

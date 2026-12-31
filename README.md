@@ -36,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/antoniofurioso/grammar-fixer/main/s
 |---|---|
 | **⌥⌘G** | Fix grammar in the selection (or the whole field). Shows a preview: **↩** apply, **⎋** cancel |
 | **⌃⌥⌘R** | AI rewrite with a local model via [Ollama](https://ollama.com) (always previewed) |
-| Underlines | Red = spelling, orange = grammar, blue = style. Hover for the fix, click to apply or add to dictionary |
+| Underlines | Red = spelling, orange = grammar, blue = style. Click an underlined word to see the fix, apply it or add the word to your dictionary |
 | Menu | Fix now · AI rewrite · Restore last · Underline while typing · Pause · Preferences |
 
 Checking uses three engines, all on this Mac: **Harper** (built in, instant), **LanguageTool's ~5,700 English rules** running in our own Rust engine `lt-engine` (built in — no Java, no server; ~85 MB RAM, a few ms per sentence) and optional **AI proofreading** with your Ollama model (catches real-word mistakes such as "god" → "good"). Purple underlines are AI findings.
@@ -47,7 +47,7 @@ Preferences: shortcuts, preview on/off, underlines on/off, open at login, person
 
 **Dictation (FluidVoice or any app with an "OpenAI-compatible" provider):** turn on Preferences → Dictation, then add a provider with base URL `http://127.0.0.1:11500/v1`, any API key, model `grammar-fixer` (or `grammar-fixer-rewrite` for grammar + AI rewrite). Transcripts come back corrected. The endpoint listens on this Mac only and refuses web pages.
 
-**Browser extension (Chrome, Edge, Brave, Arc, Firefox):** underlines and one-click fixes inside web pages (Teams, Gmail, Slack web…), changing only the word: links, lists and paragraphs stay intact. It checks through the app on this Mac (same local port; only the extension may use it, web pages are refused). Install from Preferences → Browsers → **Show extension folder**: Chrome-family `chrome://extensions` → Developer mode → **Load unpacked**; Firefox `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → `manifest.json` (removed when Firefox quits until the extension is signed). While it's active, the app's own underlines stay out of that browser. Source: [`extension/`](extension/).
+**Browser extension (Chrome, Edge, Brave, Arc, Firefox):** underlines and one-click fixes inside web pages (Teams, Gmail, Slack web…), changing only the word: links, lists and paragraphs stay intact. It checks through the app on this Mac (same local port; only the extension may use it, web pages are refused). Install from Preferences → Browsers → **Show extension folder**: Chrome-family `chrome://extensions` → Developer mode → **Load unpacked**; Firefox `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → `manifest.json` (removed when Firefox quits until the extension is signed). Once the app has seen the extension in a browser family (Firefox, or Chrome/Edge/Brave/Arc together), it no longer reads those browsers through Accessibility while you type, also after a restart. **⌥⌘G** still reads the text box you press it in. If you remove the extension, turn off Preferences → Browsers to get the app's own underlines back. Source: [`extension/`](extension/).
 
 **Automation:** `open grammarfixer://fix`, `grammarfixer://rewrite`, `grammarfixer://restore` (always previewed).
 

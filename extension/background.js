@@ -33,3 +33,9 @@ api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     .catch((e) => sendResponse({ ok: false, error: String(e?.message ?? e) }));
   return true; // answer asynchronously
 });
+
+// Say hello when the browser starts or the extension is installed, so the app knows right away that
+// web pages are handled here and doesn't read them through Accessibility.
+const hello = () => { call("status").catch(() => {}); };
+api.runtime.onStartup.addListener(hello);
+api.runtime.onInstalled.addListener(hello);

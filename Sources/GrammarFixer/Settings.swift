@@ -121,6 +121,12 @@ enum Settings {
         set { d.set(newValue, forKey: "browserExtension") }
     }
 
+    /// When the browser extension last talked to the app, per browser family (kept across restarts).
+    static var browserExtensionSeen: [String: Date] {
+        get { d.dictionary(forKey: "browserExtensionSeen") as? [String: Date] ?? [:] }
+        set { d.set(newValue, forKey: "browserExtensionSeen") }
+    }
+
     static var dictationPort: UInt16 {
         get { UInt16(clamping: d.object(forKey: "dictationPort") == nil ? 11500 : d.integer(forKey: "dictationPort")) }
         set { d.set(Int(newValue), forKey: "dictationPort") }
