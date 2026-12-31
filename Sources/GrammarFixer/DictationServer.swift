@@ -210,9 +210,9 @@ final class DictationServer {
                     ["start": i.range.location, "length": i.range.length, "message": i.message,
                      "suggestion": i.suggestion ?? NSNull(), "kind": i.kind, "source": i.source.rawValue]
                 },
-                // Worth a second, slower request with ai: true (same limit as the app's underlines).
                 // The extension reloads itself when its folder has a newer version.
                 "extensionVersion": BrowserExtension.version,
+                // Worth a second, slower request with ai: true (same limit as the app's underlines).
                 "deep": !ai && Settings.aiProofreadLive && (text as NSString).length <= 1500,
             ])
         case "add-word":
