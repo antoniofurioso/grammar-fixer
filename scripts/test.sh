@@ -3,7 +3,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 "$ROOT/scripts/build-rust.sh"
-(cd "$ROOT/harper-ffi" && cargo test --release -q)
+# Same target and settings as build-rust.sh: otherwise cargo compiles everything again, here and in build-app.sh.
+(cd "$ROOT/harper-ffi" && MACOSX_DEPLOYMENT_TARGET=13.0 cargo test --release -q --target aarch64-apple-darwin)
 cd "$ROOT"
 rm -f "$(swift build -c release --show-bin-path)/harper-test" # force relink against fresh Rust lib
 swift run -c release harper-test
