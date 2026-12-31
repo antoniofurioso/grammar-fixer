@@ -25,6 +25,14 @@ jobs:
       - name: Signing for updates
         run: |
           eval "$(./scripts/create-release-secrets.sh --print)"
+          # A key exported by a newer openssl must be converted to one macOS accepts (the script stops at the first paste).
+          T="$RUNNER_TEMP/home"; K="$T/GrammarFixer release key"; mkdir -p "$K"; N="$(brew --prefix openssl@3)/bin/openssl"
+          printf %s "$SIGNING_P12" | base64 --decode > "$T/a.p12"
+          "$N" pkcs12 -legacy -in "$T/a.p12" -passin pass:"$SIGNING_P12_PASSWORD" -nodes -out "$T/a.pem"
+          "$N" pkcs12 -export -in "$T/a.pem" -name "GrammarFixer Local Signing" -passout pass:"$SIGNING_P12_PASSWORD" | base64 | tr -d '\n' > "$K/SIGNING_P12.txt"
+          printf %s "$SIGNING_P12_PASSWORD" > "$K/SIGNING_P12_PASSWORD.txt"
+          GF_KEEP="$K" ./scripts/create-release-secrets.sh --check
+          SIGNING_P12="$(cat "$K/SIGNING_P12.txt")"
           export SIGNING_P12 SIGNING_P12_PASSWORD
           ./scripts/import-signing-cert.sh
           sign() { codesign --force --deep --options runtime --timestamp=none --sign "GrammarFixer Local Signing" "$1"; }
