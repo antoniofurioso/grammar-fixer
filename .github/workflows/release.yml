@@ -21,6 +21,21 @@ jobs:
       - run: rustup update stable && rustup default stable
       - name: Test
         run: ./scripts/test.sh
+      - name: Import signing certificate
+        env:
+          SIGNING_P12: ${{ secrets.SIGNING_P12 }}
+          SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_P12" ]; then echo "::warning::No SIGNING_P12 secret: ad-hoc signature, updates need a click and a new Accessibility grant"; exit 0; fi
+          ./scripts/import-signing-cert.sh
+      - name: Sign the extension for Firefox
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [ -z "$WEB_EXT_API_KEY" ]; then echo "::warning::No AMO_JWT_ISSUER secret: extension not signed for Firefox"; exit 0; fi
+          ./scripts/sign-firefox.sh "$TAG" "$RUNNER_TEMP/firefox"
+          echo "FIREFOX_XPI=$RUNNER_TEMP/firefox/GrammarFixer-firefox.xpi" >> "$GITHUB_ENV"
       - name: Build app
         run: ./scripts/build-app.sh "${TAG#v}"
       - name: Publish release
@@ -28,10 +43,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           PRE=""; [[ "$TAG" == *-* ]] && PRE="--prerelease"
+          FILES=(dist/GrammarFixer.zip)
+          if [ -n "${FIREFOX_XPI:-}" ]; then FILES+=("$FIREFOX_XPI" "$(dirname "$FIREFOX_XPI")/updates.json"); fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/GrammarFixer.zip --clobber
+            gh release upload "$TAG" "${FILES[@]}" --clobber
           else
-            gh release create "$TAG" dist/GrammarFixer.zip --verify-tag $PRE \
+            gh release create "$TAG" "${FILES[@]}" --verify-tag $PRE \
               --title "Grammar Fixer $TAG" \
-              --notes "Apple Silicon build, ad-hoc signed (not notarized yet). Install: see README → Install."
+              --notes "Apple Silicon build, not notarized yet. Install: see README → Install."
           fi

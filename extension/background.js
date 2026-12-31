@@ -21,7 +21,9 @@ async function call(op, body) {
       signal: ctrl.signal,
     });
     if (!r.ok) throw new Error(r.status === 403 ? "off" : `HTTP ${r.status}`);
-    return await r.json();
+    const data = await r.json();
+    if (data.extensionVersion) updateTo(data.extensionVersion).catch(() => {});
+    return data;
   } finally {
     clearTimeout(timer);
   }
@@ -34,8 +36,37 @@ api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   return true; // answer asynchronously
 });
 
+/** The app keeps the folder this extension was loaded from up to date: when it has a newer version,
+ *  load it. Once per version, in case the extension was loaded from some other folder. Store and
+ *  signed installs are left to the browser's own updates. */
+let updating = false;
+async function updateTo(version) {
+  if (updating || !newer(version, api.runtime.getManifest().version)) return;
+  updating = true;
+  try {
+    const { triedVersion } = await api.storage.local.get("triedVersion");
+    if (triedVersion === version || (await api.management.getSelf()).installType !== "development") return;
+    await api.storage.local.set({ triedVersion: version });
+    api.runtime.reload();
+  } finally {
+    updating = false;
+  }
+}
+
+function newer(a, b) {
+  const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
+  for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+
 // Say hello when the browser starts or the extension is installed, so the app knows right away that
 // web pages are handled here and doesn't read them through Accessibility.
 const hello = () => { call("status").catch(() => {}); };
 api.runtime.onStartup.addListener(hello);
-api.runtime.onInstalled.addListener(hello);
+api.runtime.onInstalled.addListener(async () => {
+  hello();
+  // Pages already open keep working after an install or update, without reloading them.
+  for (const tab of await api.tabs.query({ url: ["http://*/*", "https://*/*"] })) {
+    api.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["content.js"] }).catch(() => {});
+  }
+});

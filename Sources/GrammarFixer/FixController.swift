@@ -15,7 +15,7 @@ final class FixController {
     }
 
     private let engine: CheckEngine
-    private var busy = false
+    private(set) var busy = false
     private var forcePreview = false
     private var last: LastFix?
     var canRestore: Bool { last != nil }

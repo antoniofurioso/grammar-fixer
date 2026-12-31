@@ -78,8 +78,45 @@ private struct GeneralTab: View {
                     }
                 if let loginError { Text(loginError).font(.footnote).foregroundStyle(.red) }
             }
+            UpdateSection()
         }
         .formStyle(.grouped)
+    }
+}
+
+private struct UpdateSection: View {
+    @ObservedObject private var updater = Updater.shared
+    @State private var auto = Settings.autoUpdate
+
+    var body: some View {
+        Section("Updates") {
+            Toggle("Update automatically", isOn: $auto)
+                .onChange(of: auto) { Settings.autoUpdate = $0; Settings.notifyChanged() }
+            HStack {
+                Text(status).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                if let r = updater.ready {
+                    Button("Install \(r.version)") { updater.install() }
+                } else {
+                    Button("Check now") { updater.check() }
+                }
+            }
+            Text("Asks GitHub for the latest version once a day. Your text is never sent.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var status: String {
+        switch updater.state {
+        case .idle: "Version \(Updater.currentVersion)"
+        case .checking: "Checking…"
+        case .downloading(let v): "Downloading \(v)…"
+        case .upToDate: "Version \(Updater.currentVersion) is the latest."
+        case .ready(let r): r.sameSigner ? "\(r.version) installs by itself when you're not using the Mac."
+            : "\(r.version) is ready. After installing, macOS asks for Accessibility access again."
+        case .installing: "Installing…"
+        case .failed(let m): m
+        }
     }
 }
 
@@ -388,6 +425,12 @@ private struct DictationTab: View {
 private struct BrowserTab: View {
     @State private var on = Settings.browserExtension
     @State private var statusText = BrowserExtension.status
+    @State private var steps: BrowserExtension.Browser?
+    private let browsers = BrowserExtension.browsers
+
+    private func oneClick(_ b: BrowserExtension.Browser) -> Bool {
+        b.family == .firefox && BrowserExtension.signedForFirefox != nil
+    }
 
     var body: some View {
         Form {
@@ -401,22 +444,38 @@ private struct BrowserTab: View {
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Install") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("**Chrome, Edge, Brave, Arc:** open **chrome://extensions**, turn on **Developer mode**, click **Load unpacked** and pick the extension folder.")
-                    Text("**Firefox:** open **about:debugging#/runtime/this-firefox**, click **Load Temporary Add-on…** and pick **manifest.json** in the extension folder. (Firefox removes it when it quits until the extension is signed.)")
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Button("Show extension folder") {
-                        if let u = BrowserExtension.folder {
-                            NSWorkspace.shared.activateFileViewerSelecting([u.appendingPathComponent("manifest.json")])
+                if browsers.isEmpty { Text("No supported browser found on this Mac.").foregroundStyle(.secondary) }
+                ForEach(browsers) { b in
+                    LabeledContent(b.name) {
+                        Button(oneClick(b) ? "Install" : "Set up…") {
+                            BrowserExtension.install(in: b)
+                            steps = oneClick(b) ? nil : b
                         }
                     }
-                    Button("Copy chrome://extensions") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString("chrome://extensions", forType: .string)
-                    }
                 }
+                if let b = steps {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if b.family == .chromium {
+                            Text("1. On the page that opened in \(b.name), turn on **Developer mode**.")
+                            Text("2. Drag the **BrowserExtension** folder from Finder onto that page.")
+                            Text("That's all: later versions install by themselves.")
+                        } else {
+                            Text("1. On the page that opened in \(b.name), click **Load Temporary Add-on…**")
+                            Text("2. Drag **manifest.json** from Finder into the file window, then click **Open**.")
+                            Text("Firefox removes it when it quits: this version isn't signed by Mozilla yet.")
+                        }
+                        HStack {
+                            Text("Page didn't open?").foregroundStyle(.secondary)
+                            Button("Copy its address") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(BrowserExtension.page(b.family), forType: .string)
+                            }
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Browsers don't let apps add extensions on their own, so the last step is always yours.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

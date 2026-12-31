@@ -2,7 +2,7 @@
 
 A private, offline, system-wide English grammar fixer for macOS. Press **⌥⌘G** in any app and the text is corrected in place.
 
-- 100% offline: no network calls, no analytics.
+- Your text never leaves your Mac, and there are no analytics. The only internet request is a daily check for a new version on GitHub (Preferences → General → Updates turns it off).
 - Powered by [Harper](https://github.com/Automattic/harper) (`harper-core`, Apache-2.0).
 - Menu bar only, so there's no Dock icon.
 
@@ -47,7 +47,7 @@ Preferences: shortcuts, preview on/off, underlines on/off, open at login, person
 
 **Dictation (FluidVoice or any app with an "OpenAI-compatible" provider):** turn on Preferences → Dictation, then add a provider with base URL `http://127.0.0.1:11500/v1`, any API key, model `grammar-fixer` (or `grammar-fixer-rewrite` for grammar + AI rewrite). Transcripts come back corrected. The endpoint listens on this Mac only and refuses web pages.
 
-**Browser extension (Chrome, Edge, Brave, Arc, Firefox):** underlines and one-click fixes inside web pages (Teams, Gmail, Slack web…), changing only the word: links, lists and paragraphs stay intact. It checks through the app on this Mac (same local port; only the extension may use it, web pages are refused). Install from Preferences → Browsers → **Show extension folder**: Chrome-family `chrome://extensions` → Developer mode → **Load unpacked**; Firefox `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → `manifest.json` (removed when Firefox quits until the extension is signed). Once the app has seen the extension in a browser family (Firefox, or Chrome/Edge/Brave/Arc together), it no longer reads those browsers through Accessibility while you type, also after a restart. **⌥⌘G** still reads the text box you press it in. If you remove the extension, turn off Preferences → Browsers to get the app's own underlines back. Source: [`extension/`](extension/).
+**Browser extension (Chrome, Edge, Brave, Arc, Firefox):** underlines and one-click fixes inside web pages (Teams, Gmail, Slack web…), changing only the word: links, lists and paragraphs stay intact. It checks through the app on this Mac (same local port; only the extension may use it, web pages are refused). Install from Preferences → Browsers: click your browser, then follow the steps shown (browsers don't let apps add extensions silently, so the last step is yours). When the app updates, the extension updates itself too. In Firefox it's removed when Firefox quits, unless the release includes the Mozilla-signed extension. Once the app has seen the extension in a browser family (Firefox, or Chrome/Edge/Brave/Arc together), it no longer reads those browsers through Accessibility while you type, also after a restart. **⌥⌘G** still reads the text box you press it in. If you remove the extension, turn off Preferences → Browsers to get the app's own underlines back. Source: [`extension/`](extension/).
 
 **Automation:** `open grammarfixer://fix`, `grammarfixer://rewrite`, `grammarfixer://restore` (always previewed).
 
@@ -82,7 +82,12 @@ Layout:
 | `Sources/GrammarFixer` | The menu bar app |
 | `Sources/harper-test` | Command-line smoke test |
 
-Releases: pushing a tag `vX.Y.Z` builds the app on GitHub Actions and attaches `GrammarFixer.zip` to a GitHub Release.
+Releases: pushing a tag `vX.Y.Z` builds the app on GitHub Actions and attaches `GrammarFixer.zip` to a GitHub Release. Installed apps pick it up within a day. Two optional sets of repository secrets (Settings → Secrets and variables → Actions):
+
+| Secrets | What they do |
+|---|---|
+| `SIGNING_P12`, `SIGNING_P12_PASSWORD` | Same signature on every release, so updates install silently and macOS keeps the Accessibility permission. Create them once with `scripts/create-release-secrets.sh`. Keep them safe: whoever has them can sign updates. |
+| `AMO_JWT_ISSUER`, `AMO_JWT_SECRET` | Mozilla signs the extension: permanent one-click install in Firefox. From [addons.mozilla.org → API keys](https://addons.mozilla.org/developers/addon/api/key/). |
 
 ## Roadmap
 

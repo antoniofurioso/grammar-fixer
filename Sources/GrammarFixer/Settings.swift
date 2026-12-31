@@ -51,6 +51,12 @@ enum Settings {
         set { d.set(newValue, forKey: "liveUnderline") }
     }
 
+    /// Look for new versions on GitHub once a day and install them.
+    static var autoUpdate: Bool {
+        get { bool("autoUpdate", default: true) }
+        set { d.set(newValue, forKey: "autoUpdate") }
+    }
+
     // MARK: Engine
 
     /// Words never flagged (names, brands, Italian/Polish words…).

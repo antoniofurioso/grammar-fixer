@@ -13,3 +13,5 @@ swiftc -O "$ROOT/Tests/HTMLPatch/main.swift" "$ROOT/Sources/GrammarFixer/HTMLPat
 "$OUT/htmlpatch-test"
 swiftc -O "$ROOT/Tests/WordDiff/main.swift" "$ROOT/Sources/GrammarFixer/WordDiff.swift" -o "$OUT/worddiff-test"
 "$OUT/worddiff-test"
+swiftc -O "$ROOT/Tests/Version/main.swift" "$ROOT/Sources/GrammarFixer/Version.swift" -o "$OUT/version-test"
+"$OUT/version-test"

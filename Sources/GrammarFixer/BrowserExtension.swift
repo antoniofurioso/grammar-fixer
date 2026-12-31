@@ -58,17 +58,78 @@ enum BrowserExtension {
             .joined(separator: "\n")
     }
 
+    /// Version shipped with this app.
+    static let version: String = {
+        guard let u = bundled?.appendingPathComponent("manifest.json"), let d = try? Data(contentsOf: u),
+              let m = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return "" }
+        return m["version"] as? String ?? ""
+    }()
+
+    private static var bundled: URL? { Bundle.main.url(forResource: "BrowserExtension", withExtension: nil) }
+
+    /// The extension signed by Mozilla, when this build has it: Firefox installs it for good.
+    static var signedForFirefox: URL? { Bundle.main.url(forResource: "GrammarFixer-firefox", withExtension: "xpi") }
+
+    private static var installedFolder: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Grammar Fixer/BrowserExtension", isDirectory: true)
+    }
+
     /// The unpacked extension, copied out of the app bundle to Application Support so browser file
-    /// pickers can open it (Load unpacked / Load Temporary Add-on). Refreshed on each call, so
-    /// reloading the extension after an app update picks up the new version.
+    /// pickers can open it (Load unpacked / Load Temporary Add-on).
     static var folder: URL? {
-        guard let src = Bundle.main.url(forResource: "BrowserExtension", withExtension: nil),
-              let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        else { return nil }
-        let dest = support.appendingPathComponent("Grammar Fixer/BrowserExtension", isDirectory: true)
+        guard let src = bundled, let dest = installedFolder else { return nil }
         let fm = FileManager.default
         try? fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? fm.removeItem(at: dest)
         return (try? fm.copyItem(at: src, to: dest)) != nil ? dest : src
+    }
+
+    /// After an app update: put the new extension in the folder browsers loaded it from. The
+    /// extension then reloads itself (see background.js).
+    static func refreshFolder() {
+        guard let dest = installedFolder, FileManager.default.fileExists(atPath: dest.path) else { return }
+        _ = folder
+    }
+
+    // MARK: Install
+
+    struct Browser: Identifiable {
+        let name: String, app: URL, family: Family
+        var id: String { app.path }
+    }
+
+    /// Browsers on this Mac that can run the extension.
+    static var browsers: [Browser] {
+        let known: [(String, Family)] = [
+            ("com.google.Chrome", .chromium), ("com.microsoft.edgemac", .chromium), ("com.brave.Browser", .chromium),
+            ("company.thebrowser.Browser", .chromium), ("com.vivaldi.Vivaldi", .chromium), ("com.operasoftware.Opera", .chromium),
+            ("org.mozilla.firefox", .firefox), ("org.mozilla.firefoxdeveloperedition", .firefox), ("app.zen-browser.zen", .firefox),
+        ]
+        return known.compactMap { id, family in
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map {
+                Browser(name: $0.deletingPathExtension().lastPathComponent, app: $0, family: family)
+            }
+        }
+    }
+
+    /// As close to one click as the browser allows. Firefox with the signed extension: opens it,
+    /// Firefox asks "Add?". Otherwise browsers only accept a folder from the user: open the right
+    /// page and the folder next to it.
+    static func install(in b: Browser) {
+        let config = NSWorkspace.OpenConfiguration()
+        if b.family == .firefox, let xpi = signedForFirefox {
+            NSWorkspace.shared.open([xpi], withApplicationAt: b.app, configuration: config)
+            return
+        }
+        guard let folder else { return }
+        let show = b.family == .firefox ? folder.appendingPathComponent("manifest.json") : folder
+        NSWorkspace.shared.activateFileViewerSelecting([show])
+        guard let page = URL(string: page(b.family)) else { return }
+        NSWorkspace.shared.open([page], withApplicationAt: b.app, configuration: config)
+    }
+
+    static func page(_ f: Family) -> String {
+        f == .firefox ? "about:debugging#/runtime/this-firefox" : "chrome://extensions"
     }
 }

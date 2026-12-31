@@ -195,7 +195,8 @@ final class DictationServer {
         let req = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
         switch op {
         case "status":
-            return json(200, ["ok": true, "paused": Settings.isPaused, "underline": Settings.liveUnderline])
+            return json(200, ["ok": true, "paused": Settings.isPaused, "underline": Settings.liveUnderline,
+                              "extensionVersion": BrowserExtension.version])
         case "check":
             guard let text = req["text"] as? String, (text as NSString).length <= 50_000 else {
                 return json(400, ["error": ["message": "Invalid request"]])
@@ -210,6 +211,8 @@ final class DictationServer {
                      "suggestion": i.suggestion ?? NSNull(), "kind": i.kind, "source": i.source.rawValue]
                 },
                 // Worth a second, slower request with ai: true (same limit as the app's underlines).
+                // The extension reloads itself when its folder has a newer version.
+                "extensionVersion": BrowserExtension.version,
                 "deep": !ai && Settings.aiProofreadLive && (text as NSString).length <= 1500,
             ])
         case "add-word":

@@ -2,9 +2,14 @@
 // Mac, underlines mistakes, and fixes one word at a time in place (links, lists and paragraphs
 // stay as they are; the page's own undo works).
 (() => {
-  if (window.__grammarFixerLoaded) return;
-  window.__grammarFixerLoaded = true;
   const api = globalThis.browser ?? globalThis.chrome;
+  // After an update the previous copy is still in the page, cut off from the extension: replace it.
+  if (window.__grammarFixer?.alive()) return;
+  window.__grammarFixer?.stop();
+  let stopped = false;
+  const alive = () => { try { return !stopped && !!api.runtime?.id; } catch { return false; } };
+  const stop = () => { if (!stopped) { stopped = true; clearInterval(refreshTimer); setField(null); host?.remove(); } };
+  window.__grammarFixer = { alive, stop };
   // Google Docs draws its own text (canvas): nothing to underline here.
   if (location.hostname === "docs.google.com" && /^\/(document|presentation|spreadsheets)\//.test(location.pathname)) return;
 
@@ -36,7 +41,7 @@
 
   function editableRoot(node) {
     let el = node?.nodeType === 1 ? node : node?.parentElement;
-    if (!el || siteDisabled) return null;
+    if (!el || siteDisabled || stopped) return null;
     if (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && el.type === "text")) {
       if (el.readOnly || el.disabled) return null;
       return usable(el) ? el : null;
@@ -414,7 +419,10 @@
   addEventListener("scroll", draw, { capture: true, passive: true });
   addEventListener("resize", draw, { passive: true });
   // Layout can move without events (editor grows, sidebar opens): refresh while there's something drawn.
-  setInterval(() => { if (field && issues.length) draw(); }, 500);
+  const refreshTimer = setInterval(() => {
+    if (!alive()) stop();
+    else if (field && issues.length) draw();
+  }, 500);
 
   // ---------- Card (opens on a click on an underlined word) ----------
 

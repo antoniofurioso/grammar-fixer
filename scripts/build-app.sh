@@ -24,7 +24,11 @@ sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" Resources/Info.plist >
 for b in "$BIN"/*.bundle; do if [ -e "$b" ]; then cp -R "$b" "$APP/Contents/Resources/"; fi; done
 cp LICENSE NOTICE "$APP/Contents/Resources/"
 # Unpacked browser extension (Preferences → Browsers → Show extension folder)
-cp -R extension "$APP/Contents/Resources/BrowserExtension"
+EXT="$APP/Contents/Resources/BrowserExtension"
+cp -R extension "$EXT"
+"$ROOT/scripts/set-extension-version.sh" "$EXT" "$VERSION"
+# Signed by Mozilla (release builds with AMO keys, see release.yml): one-click install in Firefox
+if [ -n "${FIREFOX_XPI:-}" ]; then cp "$FIREFOX_XPI" "$APP/Contents/Resources/GrammarFixer-firefox.xpi"; fi
 
 if [ -z "${SIGN_IDENTITY:-}" ]; then
   SIGN_IDENTITY="-"

@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var rewriteItem: NSMenuItem!
     private var restoreItem: NSMenuItem!
     private var underlineItem: NSMenuItem!
+    private var updateItem: NSMenuItem!
 
     private var harper: Harper?
     private var fixController: FixController?
@@ -44,6 +45,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MainActor.assumeIsolated { self?.applySettings() }
         }
         applySettings()
+        BrowserExtension.refreshFolder()
+        Updater.shared.isBusy = { [weak self] in self?.fixController?.busy == true }
+        Updater.shared.start()
 
         if !Accessibility.isTrusted || !Settings.hasCompletedOnboarding {
             onboarding.show()
@@ -89,6 +93,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         restoreItem = NSMenuItem(title: "Restore last", action: #selector(restoreLast), keyEquivalent: "")
         underlineItem = NSMenuItem(title: "Underline while typing", action: #selector(toggleUnderline), keyEquivalent: "")
         pauseItem = NSMenuItem(title: "Pause", action: #selector(togglePause), keyEquivalent: "")
+        updateItem = NSMenuItem(title: "", action: #selector(installUpdate), keyEquivalent: "")
+        updateItem.isHidden = true
+        menu.addItem(updateItem)
         for item in [fixItem!, rewriteItem!, restoreItem!] { menu.addItem(item) }
         menu.addItem(.separator())
         menu.addItem(underlineItem)
@@ -104,6 +111,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         restoreItem.isEnabled = fixController?.canRestore == true
+        let update = Updater.shared.ready
+        updateItem.isHidden = update == nil
+        updateItem.title = "Install update \(update?.version ?? "")…"
     }
 
     private func updateMenuAndHotkeys() {
@@ -148,6 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Settings.notifyChanged()
     }
 
+    @objc private func installUpdate() { Updater.shared.install() }
     @objc private func openPreferences() { preferences.show() }
     @objc private func openOnboarding() { onboarding.show() }
 

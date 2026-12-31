@@ -21,3 +21,16 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-
       - run: ./scripts/test.sh
       - run: ./scripts/build-app.sh 0.0.0-ci
+      # Two builds signed with the release certificate must count as the same app: silent updates rely on it.
+      - name: Signing for updates
+        run: |
+          eval "$(./scripts/create-release-secrets.sh --print)"
+          export SIGNING_P12 SIGNING_P12_PASSWORD
+          ./scripts/import-signing-cert.sh
+          sign() { codesign --force --deep --options runtime --timestamp=none --sign "GrammarFixer Local Signing" "$1"; }
+          A="$RUNNER_TEMP/a.app"; B="$RUNNER_TEMP/b.app"
+          cp -R dist/GrammarFixer.app "$A"; sign "$A"
+          cp -R dist/GrammarFixer.app "$B"; plutil -replace CFBundleVersion -string 2 "$B/Contents/Info.plist"; sign "$B"
+          REQ="$(codesign -d -r- "$A" 2>/dev/null | sed -n 's/^.*designated => //p')"; echo "$REQ"
+          codesign --verify --deep --strict -R="$REQ" "$B"
+          if codesign --verify -R="$REQ" dist/GrammarFixer.app 2>/dev/null; then echo "ad-hoc build accepted" >&2; exit 1; fi
